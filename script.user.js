@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Lazy Warriors Farm Auto
 // @namespace    local.at-sp.notification-monitor
-// @version      2.78.66
+// @version      2.78.68
 // @description  Automates farm tasks, neighbor help, games, restaurant, ranch, mythical beast, and immortal realm actions.
 // @match        https://at-sp.ssvhue.work/*
 // @updateURL    https://raw.githubusercontent.com/thanhnguyenduyy/lazy-warriors-farm-auto/refs/heads/main/script.meta.js
@@ -398,7 +398,7 @@
       name: "Tiên giới",
       icon: "☁️",
       features: [
-        { key: "immortalFurnace", label: "Thông báo lò đan (30 phút)" },
+        { key: "immortalFurnace", label: "Thông báo & tầm bảo (30 phút)" },
         { key: "immortalDrink", label: "Uống đan dược (1 giờ)" },
       ],
     },
@@ -608,6 +608,7 @@
       "neighborSilkworm",
       "games",
       "villagers",
+      "immortalDrink",
       NEIGHBOR_HELP_ALLOWLIST_TOGGLE_KEY,
     ].includes(key),
   ) {
@@ -3987,15 +3988,21 @@
         return;
       }
 
-      const furnaceNotification = Array.from(
+      const newNotifications = Array.from(
         notificationForm.querySelectorAll(".xs-bell-row.new"),
-      ).find((row) =>
+      );
+      const treasureNotification = newNotifications.find((row) =>
+        /chuyến tầm bảo đã về|nhận đồ/i.test(
+          row.textContent.replace(/\s+/g, " ").trim(),
+        ),
+      );
+      const furnaceNotification = newNotifications.find((row) =>
         /lò đan đã luyện xong|mở lò/i.test(
           row.textContent.replace(/\s+/g, " ").trim(),
         ),
       );
-      if (!furnaceNotification) {
-        console.info("[AT-SP] Tiên giới: hiện không có thông báo lò đan cần xử lý.");
+      if (!treasureNotification && !furnaceNotification) {
+        console.info("[AT-SP] Tiên giới: không có thông báo lò đan hoặc tầm bảo cần xử lý.");
         const closeButton = Array.from(
           notificationForm.querySelectorAll(".dialog-actions button"),
         ).find(
@@ -4008,9 +4015,37 @@
           closeButton.click();
         } else {
           console.warn(
-            "[AT-SP] Không tìm thấy thông báo lò đan hoặc nút Đóng thông báo.",
+            "[AT-SP] Không tìm thấy thông báo cần xử lý hoặc nút Đóng thông báo.",
           );
         }
+        return;
+      }
+
+      if (treasureNotification) {
+        console.info(
+          `[AT-SP] Tiên giới: đang nhận chuyến tầm bảo: ${treasureNotification.textContent.replace(/\s+/g, " ").trim()}.`,
+        );
+        treasureNotification.click();
+        const claimTreasureButton = await waitFor(
+          () =>
+            findVisibleMatching(
+              "button.xb.gold.block",
+              (button) =>
+                !button.disabled &&
+                button.textContent.replace(/\s+/g, " ").trim() === "Nhận đồ",
+            ),
+          5_000,
+          generation,
+        );
+        if (!shouldContinue(generation)) return;
+        if (!claimTreasureButton) {
+          console.warn("[AT-SP] Không tìm thấy nút Nhận đồ sau khi mở thông báo tầm bảo.");
+          return;
+        }
+
+        claimTreasureButton.click();
+        console.info("[AT-SP] Tiên giới: đã bấm Nhận đồ cho chuyến tầm bảo.");
+        await delay(ACTION_CLICK_DELAY_MS, generation);
         return;
       }
 
@@ -5216,7 +5251,7 @@
 
   const immortalScheduleNote = document.createElement("small");
   immortalScheduleNote.textContent =
-    "Gạt bật để chạy một lượt ngay; xong sẽ tự tắt. Lịch Tiên giới: lò đan 30 phút/lần, uống đan 1 giờ/lần.";
+    "Gạt bật để chạy một lượt ngay; xong sẽ tự tắt. Lịch Tiên giới: thông báo lò đan/tầm bảo 30 phút/lần, uống đan 1 giờ/lần.";
   Object.assign(immortalScheduleNote.style, {
     color: "#66776b",
     fontSize: "10px",
@@ -5729,7 +5764,7 @@
     immortalControl.style.background = isImmortalRunning ? "#b42318" : "#157347";
     immortalControl.title = isImmortalRunning
       ? "Tiên giới đang kiểm tra theo các tùy chọn đã bật; bấm để dừng riêng Tiên giới."
-      : "Bấm để bật lịch Tiên giới: lò đan 30 phút/lần, uống đan 1 giờ/lần.";
+      : "Bấm để bật lịch Tiên giới: thông báo lò đan/tầm bảo 30 phút/lần, uống đan 1 giờ/lần.";
   }
 
   function waitForLowerWorldIdle(generation, timeoutMs = 30_000) {
