@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Lazy Warriors Farm Auto
 // @namespace    local.at-sp.notification-monitor
-// @version      2.78.68
+// @version      2.78.74
 // @description  Automates farm tasks, neighbor help, games, restaurant, ranch, mythical beast, and immortal realm actions.
 // @match        https://at-sp.ssvhue.work/*
 // @updateURL    https://raw.githubusercontent.com/thanhnguyenduyy/lazy-warriors-farm-auto/refs/heads/main/script.meta.js
@@ -136,7 +136,7 @@
   const RESTAURANT_CHECK_INTERVAL_MS = 60_000;
   const RANCH_CHECK_INTERVAL_MS = 60_000;
   const RANCH_INITIAL_DELAY_MS = 30_000;
-  const IMMORTAL_FURNACE_CHECK_INTERVAL_MS = 30 * 60 * 1_000;
+  const IMMORTAL_CHECK_INTERVAL_MS = 15 * 60 * 1_000;
   const IMMORTAL_DRINK_COOLDOWN_MS = 60 * 60 * 1_000;
   const IMMORTAL_ACTIVE_FEATURE_KEY = "immortalAutomation";
   const HONEY_TASK_PATTERN = /\d+\s*tổ ong có mật/i;
@@ -398,8 +398,11 @@
       name: "Tiên giới",
       icon: "☁️",
       features: [
-        { key: "immortalFurnace", label: "Thông báo & tầm bảo (30 phút)" },
-        { key: "immortalDrink", label: "Uống đan dược (1 giờ)" },
+        { key: "immortalFurnace", label: "Lò đan + Tụ Khí (15 phút)" },
+        { key: "immortalTreasure", label: "Tầm bảo (15 phút)" },
+        { key: "immortalLinhSon", label: "Đi Linh Sơn (15 phút)" },
+        { key: "immortalBrewTuKhi", label: "Luyện Tụ Khí Đan" },
+        // { key: "immortalDrink", label: "Uống đan dược (1 giờ)" },
       ],
     },
     {
@@ -3852,10 +3855,107 @@
     await delay(ACTION_CLICK_DELAY_MS, generation);
   }
 
+  async function claimImmortalTreasure(generation) {
+    if (!isFeatureEnabled("immortalTreasure") && !isFeatureEnabled("immortalLinhSon")) {
+      return;
+    }
+
+    const huntTab = findVisibleMatching(
+      "nav.xs-tabs[aria-label='Tiên giới'] button.xs-tab",
+      (button) => button.textContent.replace(/\s+/g, " ").trim() === "Săn",
+    );
+    if (!huntTab) {
+      console.warn("[AT-SP] Không tìm thấy tab Săn để kiểm tra tầm bảo.");
+      return;
+    }
+
+    const notificationForm = findVisibleMatching("#dialog-form", (form) => {
+      return form.querySelector("#dialog-title")?.textContent.trim() === "Thông báo";
+    });
+    if (notificationForm) {
+      const closeButton = findVisibleMatching(
+        "#dialog-form .dialog-actions button",
+        (button) =>
+          button.textContent.trim() === "Đóng" && !button.disabled,
+      );
+      if (!closeButton) {
+        console.warn("[AT-SP] Không thể đóng thông báo trước khi mở tab Săn.");
+        return;
+      }
+      closeButton.click();
+      const dialogClosed = await waitFor(
+        () => !findVisible("#dialog-form"),
+        3_000,
+        generation,
+      );
+      if (!dialogClosed || !shouldContinue(generation)) return;
+    }
+
+    if (
+      !huntTab.classList.contains("on") &&
+      huntTab.getAttribute("aria-selected") !== "true"
+    ) {
+      huntTab.click();
+    }
+    const huntTabActive = await waitFor(
+      () =>
+        huntTab.classList.contains("on") ||
+        huntTab.getAttribute("aria-selected") === "true",
+      3_000,
+      generation,
+    );
+    if (!huntTabActive || !shouldContinue(generation)) {
+      console.warn("[AT-SP] Không mở được tab Săn để kiểm tra tầm bảo.");
+      return;
+    }
+
+    if (isFeatureEnabled("immortalTreasure")) {
+      const claimButton = findVisibleMatching(
+        "button.xb.gold.block",
+        (button) =>
+          !button.disabled &&
+          button.textContent.replace(/\s+/g, " ").trim() === "Nhận đồ",
+      );
+      if (claimButton) {
+        claimButton.click();
+        console.info("[AT-SP] Tiên giới: đã bấm Nhận đồ trong tab Săn.");
+        await delay(ACTION_CLICK_DELAY_MS, generation);
+        if (!shouldContinue(generation)) return;
+      } else {
+        console.info("[AT-SP] Tiên giới: tab Săn chưa có chuyến tầm bảo để nhận.");
+      }
+    }
+
+    if (isFeatureEnabled("immortalLinhSon")) {
+      const linhSonRow = findVisibleMatching(
+        ".xs-row.xtb-place",
+        (row) => row.querySelector("b")?.textContent.trim() === "Linh Sơn",
+      );
+      const goButton = linhSonRow
+        ? findVisibleMatching(
+            ".xs-row.xtb-place button",
+            (button) =>
+              button.closest(".xs-row.xtb-place") === linhSonRow &&
+              !button.disabled &&
+              button.textContent.trim() === "Đi",
+          )
+        : null;
+      if (!goButton) {
+        console.info("[AT-SP] Tiên giới: Linh Sơn chưa sẵn sàng để khởi hành.");
+        return;
+      }
+      goButton.click();
+      console.info("[AT-SP] Tiên giới: đã khởi hành đến Linh Sơn.");
+      await delay(ACTION_CLICK_DELAY_MS, generation);
+    }
+  }
+
   async function checkImmortalFurnaceNotifications(generation, manual = false) {
     const hasEnabledImmortalTask =
       isFeatureEnabled("immortalFurnace") ||
-      isFeatureEnabled("immortalDrink");
+      isFeatureEnabled("immortalTreasure") ||
+      isFeatureEnabled("immortalLinhSon") ||
+      isFeatureEnabled("immortalBrewTuKhi");
     if (
       (manual
         ? !isImmortalManualRun || generation !== immortalRunGeneration
@@ -3956,10 +4056,16 @@
         return;
       }
 
-      await drinkImmortalMedicine(generation);
+      // Tạm tắt auto uống đan dược theo yêu cầu.
+      // await drinkImmortalMedicine(generation);
       if (!shouldContinue(generation)) return;
-      if (!isFeatureEnabled("immortalFurnace")) {
-        console.info("[AT-SP] Tiên giới: bỏ qua thông báo lò đan vì tùy chọn đang tắt.");
+      await claimImmortalTreasure(generation);
+      if (!shouldContinue(generation)) return;
+      if (
+        !isFeatureEnabled("immortalFurnace") &&
+        !isFeatureEnabled("immortalBrewTuKhi")
+      ) {
+        console.info("[AT-SP] Tiên giới: bỏ qua kiểm tra lò đan vì tùy chọn đang tắt.");
         return;
       }
 
@@ -3988,21 +4094,15 @@
         return;
       }
 
-      const newNotifications = Array.from(
+      const furnaceNotification = Array.from(
         notificationForm.querySelectorAll(".xs-bell-row.new"),
-      );
-      const treasureNotification = newNotifications.find((row) =>
-        /chuyến tầm bảo đã về|nhận đồ/i.test(
-          row.textContent.replace(/\s+/g, " ").trim(),
-        ),
-      );
-      const furnaceNotification = newNotifications.find((row) =>
+      ).find((row) =>
         /lò đan đã luyện xong|mở lò/i.test(
           row.textContent.replace(/\s+/g, " ").trim(),
         ),
       );
-      if (!treasureNotification && !furnaceNotification) {
-        console.info("[AT-SP] Tiên giới: không có thông báo lò đan hoặc tầm bảo cần xử lý.");
+      if (!furnaceNotification) {
+        console.info("[AT-SP] Tiên giới: hiện không có thông báo lò đan cần xử lý.");
         const closeButton = Array.from(
           notificationForm.querySelectorAll(".dialog-actions button"),
         ).find(
@@ -4015,37 +4115,9 @@
           closeButton.click();
         } else {
           console.warn(
-            "[AT-SP] Không tìm thấy thông báo cần xử lý hoặc nút Đóng thông báo.",
+            "[AT-SP] Không tìm thấy thông báo lò đan hoặc nút Đóng thông báo.",
           );
         }
-        return;
-      }
-
-      if (treasureNotification) {
-        console.info(
-          `[AT-SP] Tiên giới: đang nhận chuyến tầm bảo: ${treasureNotification.textContent.replace(/\s+/g, " ").trim()}.`,
-        );
-        treasureNotification.click();
-        const claimTreasureButton = await waitFor(
-          () =>
-            findVisibleMatching(
-              "button.xb.gold.block",
-              (button) =>
-                !button.disabled &&
-                button.textContent.replace(/\s+/g, " ").trim() === "Nhận đồ",
-            ),
-          5_000,
-          generation,
-        );
-        if (!shouldContinue(generation)) return;
-        if (!claimTreasureButton) {
-          console.warn("[AT-SP] Không tìm thấy nút Nhận đồ sau khi mở thông báo tầm bảo.");
-          return;
-        }
-
-        claimTreasureButton.click();
-        console.info("[AT-SP] Tiên giới: đã bấm Nhận đồ cho chuyến tầm bảo.");
-        await delay(ACTION_CLICK_DELAY_MS, generation);
         return;
       }
 
@@ -4072,6 +4144,37 @@
 
       openFurnaceButton.click();
       console.info("[AT-SP] Tiên giới: đã bấm Mở lò từ thông báo.");
+      await delay(ACTION_CLICK_DELAY_MS, generation);
+
+      if (!isFeatureEnabled("immortalBrewTuKhi")) return;
+
+      const brewButton = await waitFor(
+        () => {
+          const tuKhiRow = findVisibleMatching(
+            ".xs-row",
+            (row) =>
+              row.querySelector(".xs-row-tx > b")?.textContent.trim() ===
+              "Tụ Khí Đan",
+          );
+          if (!tuKhiRow) return null;
+          return findVisibleMatching(
+            ".xs-row button.xb.sm",
+            (button) =>
+              button.closest(".xs-row") === tuKhiRow &&
+              !button.disabled &&
+              button.textContent.replace(/\s+/g, " ").trim() === "Luyện",
+          );
+        },
+        5_000,
+        generation,
+      );
+      if (!shouldContinue(generation)) return;
+      if (!brewButton) {
+        console.info("[AT-SP] Tiên giới: Tụ Khí Đan chưa đủ nguyên liệu hoặc không có nút Luyện khả dụng.");
+        return;
+      }
+      brewButton.click();
+      console.info("[AT-SP] Tiên giới: đã bấm Luyện Tụ Khí Đan.");
       await delay(ACTION_CLICK_DELAY_MS, generation);
     } finally {
       const returnButton = findVisibleMatching(
@@ -5251,7 +5354,7 @@
 
   const immortalScheduleNote = document.createElement("small");
   immortalScheduleNote.textContent =
-    "Gạt bật để chạy một lượt ngay; xong sẽ tự tắt. Lịch Tiên giới: thông báo lò đan/tầm bảo 30 phút/lần, uống đan 1 giờ/lần.";
+    "Gạt bật để chạy một lượt ngay; xong sẽ tự tắt. Mọi tác vụ Tiên giới đang bật được kiểm tra mỗi 15 phút.";
   Object.assign(immortalScheduleNote.style, {
     color: "#66776b",
     fontSize: "10px",
@@ -5764,7 +5867,7 @@
     immortalControl.style.background = isImmortalRunning ? "#b42318" : "#157347";
     immortalControl.title = isImmortalRunning
       ? "Tiên giới đang kiểm tra theo các tùy chọn đã bật; bấm để dừng riêng Tiên giới."
-      : "Bấm để bật lịch Tiên giới: thông báo lò đan/tầm bảo 30 phút/lần, uống đan 1 giờ/lần.";
+      : "Bấm để bật lịch Tiên giới: mọi tác vụ đang bật được kiểm tra mỗi 15 phút.";
   }
 
   function waitForLowerWorldIdle(generation, timeoutMs = 30_000) {
@@ -5819,7 +5922,9 @@
     try {
       if (
         !isFeatureEnabled("immortalFurnace") &&
-        !isFeatureEnabled("immortalDrink")
+        !isFeatureEnabled("immortalTreasure") &&
+        !isFeatureEnabled("immortalLinhSon") &&
+        !isFeatureEnabled("immortalBrewTuKhi")
       ) {
         console.info("[AT-SP] Chạy ngay Tiên giới: bật ít nhất một tùy chọn Tiên giới trước.");
         return;
@@ -5866,7 +5971,7 @@
     if (!isImmortalRunning) return;
     immortalFurnaceIntervalId = window.setInterval(
       () => void checkImmortalFurnaceNotifications(generation),
-      IMMORTAL_FURNACE_CHECK_INTERVAL_MS,
+      IMMORTAL_CHECK_INTERVAL_MS,
     );
   }
 
@@ -5975,7 +6080,7 @@
     immortalRunGeneration += 1;
     scheduleImmortalFurnaceChecks(immortalRunGeneration);
     updateImmortalControl();
-    console.info("[AT-SP] Đã bật tự động Tiên giới; kiểm tra mỗi 30 phút.");
+    console.info("[AT-SP] Đã bật tự động Tiên giới; kiểm tra mỗi 15 phút.");
   });
 
   updateControl();
