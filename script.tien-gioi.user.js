@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Lazy Warriors Farm Auto - Tiên giới
 // @namespace    local.at-sp.notification-monitor
-// @version      1.0.3
+// @version      1.0.5
 // @description  Automates immortal realm tasks.
 // @match        https://at-sp.ssvhue.work/*
 // @updateURL    https://raw.githubusercontent.com/thanhnguyenduyy/lazy-warriors-farm-auto/refs/heads/main/script.tien-gioi.meta.js
@@ -304,7 +304,19 @@
         isVisible(button),
     );
     if (!collectButton) {
-      console.info("[AT-SP] Tiên giới: không có tu vi khả dụng để thu.");
+      console.info(
+        "[AT-SP] Tiên giới: không có tu vi khả dụng để thu; bỏ qua và tiếp tục các mục khác.",
+      );
+      return;
+    }
+
+    const pendingCultivation = Number(
+      sittingPanel.querySelector(".xs-pend")?.textContent.trim(),
+    );
+    if (!Number.isFinite(pendingCultivation) || pendingCultivation <= 0) {
+      console.info(
+        "[AT-SP] Tiên giới: chưa tích được tu vi; bỏ qua và tiếp tục các mục khác.",
+      );
       return;
     }
 
@@ -315,6 +327,7 @@
 
   async function collectImmortalCave(generation) {
     if (!isFeatureEnabled("immortalCave")) return;
+    console.info("[AT-SP] Động phủ: bắt đầu kiểm tra Linh điền.");
 
     const caveTab = findVisibleMatching(
       "nav.xs-tabs[aria-label='Tiên giới'] button.xs-tab",
@@ -565,6 +578,107 @@
     await delay(ACTION_CLICK_DELAY_MS, generation);
   }
 
+  async function brewImmortalAlchemy(generation) {
+    if (
+      !isFeatureEnabled("immortalAlchemy") ||
+      selectedImmortalAlchemyRecipe === NO_SELECTION_OPTION
+    ) {
+      return;
+    }
+
+    const craftingTab = findVisibleMatching(
+      "nav.xs-tabs[aria-label='Tiên giới'] button.xs-tab",
+      (button) => button.textContent.replace(/\s+/g, " ").trim() === "Chế tạo",
+    );
+    if (!craftingTab) {
+      console.warn("[AT-SP] Không tìm thấy tab Chế tạo trong Tiên giới.");
+      return;
+    }
+
+    if (!isImmortalTabSelected(craftingTab)) {
+      craftingTab.click();
+      const craftingTabReady = await waitFor(
+        () => isImmortalTabSelected(craftingTab),
+        3_000,
+        generation,
+      );
+      if (!craftingTabReady || !shouldContinue(generation)) return;
+    }
+
+    const alchemyTab = findVisibleMatching(
+      "button.xs-seg-b[role='tab']",
+      (button) => button.textContent.trim() === "Luyện đan",
+    );
+    if (!alchemyTab) {
+      console.warn("[AT-SP] Không tìm thấy tab Luyện đan trong Chế tạo.");
+      return;
+    }
+
+    if (!isImmortalTabSelected(alchemyTab)) {
+      alchemyTab.click();
+      const alchemyTabReady = await waitFor(
+        () => isImmortalTabSelected(alchemyTab),
+        3_000,
+        generation,
+      );
+      if (!alchemyTabReady || !shouldContinue(generation)) return;
+    }
+
+    const openFurnaceButton = await waitFor(
+      () =>
+        findVisibleMatching(
+          "button.xb.gold.block.pulse:not(.ghost)",
+          (button) =>
+            isImmortalActionButtonAvailable(button) &&
+            button.textContent.replace(/\s+/g, " ").trim() === "Mở lò",
+        ),
+      5_000,
+      generation,
+    );
+    if (!shouldContinue(generation)) return;
+    if (!openFurnaceButton) {
+      console.info("[AT-SP] Tiên giới: hiện không có nút Mở lò khả dụng.");
+    } else {
+      openFurnaceButton.click();
+      console.info("[AT-SP] Tiên giới: đã bấm Mở lò trong Chế tạo · Luyện đan.");
+      await delay(ACTION_CLICK_DELAY_MS, generation);
+      if (!shouldContinue(generation)) return;
+    }
+
+    const brewButton = await waitFor(
+      () => {
+        const alchemyRow = findVisibleMatching(
+          ".xs-row",
+          (row) =>
+            row.querySelector(".xs-row-tx > b")?.textContent.trim() ===
+            selectedImmortalAlchemyRecipe,
+        );
+        if (!alchemyRow) return null;
+        return findVisibleMatching(
+          ".xs-row button.xb.sm:not(.ghost)",
+          (button) =>
+            button.closest(".xs-row") === alchemyRow &&
+            isImmortalActionButtonAvailable(button) &&
+            button.textContent.replace(/\s+/g, " ").trim() === "Luyện",
+        );
+      },
+      5_000,
+      generation,
+    );
+    if (!shouldContinue(generation)) return;
+    if (!brewButton) {
+      console.info(
+        `[AT-SP] Tiên giới: ${selectedImmortalAlchemyRecipe} chưa đủ nguyên liệu hoặc không có nút Luyện khả dụng.`,
+      );
+      return;
+    }
+    brewButton.click();
+    console.info(
+      `[AT-SP] Tiên giới: đã bấm Luyện ${selectedImmortalAlchemyRecipe}.`,
+    );
+    await delay(ACTION_CLICK_DELAY_MS, generation);
+  }
+
   async function checkImmortalFurnaceNotifications(generation) {
     const hasEnabledImmortalTask =
       isFeatureEnabled("immortalTreasure") ||
@@ -640,110 +754,31 @@
       }
 
       if (!shouldContinue(generation)) return;
-      await collectImmortalCultivation(generation);
+      try {
+        await collectImmortalCultivation(generation);
+      } catch (error) {
+        console.error(
+          "[AT-SP] Lỗi khi kiểm tra tu vi; vẫn tiếp tục sang Linh điền.",
+          error,
+        );
+      }
       if (!shouldContinue(generation)) return;
+      console.info("[AT-SP] Tiên giới: chuyển sang kiểm tra Linh điền.");
       await collectImmortalCave(generation);
       if (!shouldContinue(generation)) return;
+      try {
+        await brewImmortalAlchemy(generation);
+      } catch (error) {
+        console.error(
+          "[AT-SP] Lỗi khi luyện đan; vẫn tiếp tục sang Tầm bảo.",
+          error,
+        );
+      }
+      if (!shouldContinue(generation)) return;
+      console.info("[AT-SP] Tiên giới: chuyển sang kiểm tra Tầm bảo.");
       await claimImmortalTreasure(generation);
       if (!shouldContinue(generation)) return;
-      if (
-        !isFeatureEnabled("immortalAlchemy") ||
-        selectedImmortalAlchemyRecipe === NO_SELECTION_OPTION
-      ) {
-        return;
-      }
-
-      const craftingTab = findVisibleMatching(
-        "nav.xs-tabs[aria-label='Tiên giới'] button.xs-tab",
-        (button) => button.textContent.replace(/\s+/g, " ").trim() === "Chế tạo",
-      );
-      if (!craftingTab) {
-        console.warn("[AT-SP] Không tìm thấy tab Chế tạo trong Tiên giới.");
-        return;
-      }
-
-      if (!isImmortalTabSelected(craftingTab)) {
-        craftingTab.click();
-        const craftingTabReady = await waitFor(
-          () => isImmortalTabSelected(craftingTab),
-          3_000,
-          generation,
-        );
-        if (!craftingTabReady || !shouldContinue(generation)) return;
-      }
-
-      const alchemyTab = findVisibleMatching(
-        "button.xs-seg-b[role='tab']",
-        (button) => button.textContent.trim() === "Luyện đan",
-      );
-      if (!alchemyTab) {
-        console.warn("[AT-SP] Không tìm thấy tab Luyện đan trong Chế tạo.");
-        return;
-      }
-
-      if (!isImmortalTabSelected(alchemyTab)) {
-        alchemyTab.click();
-        const alchemyTabReady = await waitFor(
-          () => isImmortalTabSelected(alchemyTab),
-          3_000,
-          generation,
-        );
-        if (!alchemyTabReady || !shouldContinue(generation)) return;
-      }
-
-      const openFurnaceButton = await waitFor(
-        () =>
-          findVisibleMatching(
-            "button.xb.gold.block.pulse:not(.ghost)",
-            (button) =>
-              isImmortalActionButtonAvailable(button) &&
-              button.textContent.replace(/\s+/g, " ").trim() === "Mở lò",
-          ),
-        5_000,
-        generation,
-      );
-      if (!shouldContinue(generation)) return;
-      if (!openFurnaceButton) {
-        console.info("[AT-SP] Tiên giới: hiện không có nút Mở lò khả dụng.");
-      } else {
-        openFurnaceButton.click();
-        console.info("[AT-SP] Tiên giới: đã bấm Mở lò trong Chế tạo · Luyện đan.");
-        await delay(ACTION_CLICK_DELAY_MS, generation);
-        if (!shouldContinue(generation)) return;
-      }
-
-      const brewButton = await waitFor(
-        () => {
-          const alchemyRow = findVisibleMatching(
-            ".xs-row",
-            (row) =>
-              row.querySelector(".xs-row-tx > b")?.textContent.trim() ===
-              selectedImmortalAlchemyRecipe,
-          );
-          if (!alchemyRow) return null;
-          return findVisibleMatching(
-            ".xs-row button.xb.sm:not(.ghost)",
-            (button) =>
-              button.closest(".xs-row") === alchemyRow &&
-              isImmortalActionButtonAvailable(button) &&
-              button.textContent.replace(/\s+/g, " ").trim() === "Luyện",
-          );
-        },
-        5_000,
-        generation,
-      );
-      if (!shouldContinue(generation)) return;
-      if (!brewButton) {
-        console.info(
-          `[AT-SP] Tiên giới: ${selectedImmortalAlchemyRecipe} chưa đủ nguyên liệu hoặc không có nút Luyện khả dụng.`,
-        );
-        return;
-      }
-      brewButton.click();
-      console.info(
-        `[AT-SP] Tiên giới: đã bấm Luyện ${selectedImmortalAlchemyRecipe}.`,
-      );
-      await delay(ACTION_CLICK_DELAY_MS, generation);
+      console.info("[AT-SP] Tiên giới: hoàn tất vòng kiểm tra.");
     } finally {
       isImmortalFurnaceCheckActive = false;
     }
