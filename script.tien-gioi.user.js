@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Lazy Warriors Farm Auto - Tiên giới
 // @namespace    local.at-sp.notification-monitor
-// @version      1.0.5
+// @version      1.0.6
 // @description  Automates immortal realm tasks.
 // @match        https://at-sp.ssvhue.work/*
 // @updateURL    https://raw.githubusercontent.com/thanhnguyenduyy/lazy-warriors-farm-auto/refs/heads/main/script.tien-gioi.meta.js
@@ -203,6 +203,42 @@
     );
   }
 
+  function findImmortalMainTab(label) {
+    return findVisibleMatching(
+      "nav.xs-tabs[aria-label='Tiên giới'] button.xs-tab",
+      (button) => button.textContent.replace(/\s+/g, " ").trim() === label,
+    );
+  }
+
+  function findImmortalSegmentTab(label, bodySelector = "") {
+    const selector = bodySelector
+      ? `${bodySelector} button.xs-seg-b[role='tab']`
+      : "button.xs-seg-b[role='tab']";
+    return findVisibleMatching(
+      selector,
+      (button) => button.textContent.trim() === label,
+    );
+  }
+
+  async function activateImmortalTab(findTab, generation) {
+    const tab = findTab();
+    if (!tab) return false;
+    if (isImmortalTabSelected(tab)) return true;
+
+    tab.click();
+    const activeTab = await waitFor(
+      () => {
+        const currentTab = findTab();
+        return currentTab && isImmortalTabSelected(currentTab)
+          ? currentTab
+          : null;
+      },
+      3_000,
+      generation,
+    );
+    return Boolean(activeTab) && shouldContinue(generation);
+  }
+
   function shouldContinue(generation) {
     return generation === immortalRunGeneration && isImmortalRunning;
   }
@@ -242,43 +278,28 @@
   async function collectImmortalCultivation(generation) {
     if (!isFeatureEnabled("immortalCollectCultivation")) return;
 
-    const characterTab = findVisibleMatching(
-      "nav.xs-tabs[aria-label='Tiên giới'] button.xs-tab",
-      (button) =>
-        button.textContent.replace(/\s+/g, " ").trim() === "Nhân vật",
-    );
-    if (!characterTab) {
+    const findCharacterTab = () => findImmortalMainTab("Nhân vật");
+    if (!findCharacterTab()) {
       console.warn("[AT-SP] Không tìm thấy tab Nhân vật để thu tu vi.");
       return;
     }
-
-    if (!isImmortalTabSelected(characterTab)) {
-      characterTab.click();
-      const characterTabReady = await waitFor(
-        () => isImmortalTabSelected(characterTab),
-        3_000,
-        generation,
-      );
-      if (!characterTabReady || !shouldContinue(generation)) return;
-    }
-
-    const equipmentTab = findVisibleMatching(
-      "button.xs-seg-b[role='tab']",
-      (button) => button.textContent.trim() === "Trang bị",
-    );
-    if (!equipmentTab) {
-      console.warn("[AT-SP] Không tìm thấy tab Trang bị để thu tu vi.");
+    if (!(await activateImmortalTab(findCharacterTab, generation))) {
+      if (shouldContinue(generation)) {
+        console.warn("[AT-SP] Không mở được tab Nhân vật để thu tu vi.");
+      }
       return;
     }
 
-    if (!isImmortalTabSelected(equipmentTab)) {
-      equipmentTab.click();
-      const equipmentTabReady = await waitFor(
-        () => isImmortalTabSelected(equipmentTab),
-        3_000,
-        generation,
-      );
-      if (!equipmentTabReady || !shouldContinue(generation)) return;
+    const findEquipmentTab = () => findImmortalSegmentTab("Trang bị");
+    if (!findEquipmentTab()) {
+      console.warn("[AT-SP] Không tìm thấy tab Trang bị để thu tu vi.");
+      return;
+    }
+    if (!(await activateImmortalTab(findEquipmentTab, generation))) {
+      if (shouldContinue(generation)) {
+        console.warn("[AT-SP] Không mở được tab Trang bị để thu tu vi.");
+      }
+      return;
     }
 
     const sittingPanel = await waitFor(
@@ -329,46 +350,48 @@
     if (!isFeatureEnabled("immortalCave")) return;
     console.info("[AT-SP] Động phủ: bắt đầu kiểm tra Linh điền.");
 
-    const caveTab = findVisibleMatching(
-      "nav.xs-tabs[aria-label='Tiên giới'] button.xs-tab",
-      (button) => button.textContent.replace(/\s+/g, " ").trim() === "Động phủ",
-    );
-    if (!caveTab) {
+    const findCaveTab = () => findImmortalMainTab("Động phủ");
+    if (!findCaveTab()) {
       console.warn("[AT-SP] Không tìm thấy tab Động phủ trong Tiên giới.");
       return;
     }
-
-    if (!isImmortalTabSelected(caveTab)) {
-      caveTab.click();
-      const caveTabReady = await waitFor(
-        () => isImmortalTabSelected(caveTab),
-        3_000,
-        generation,
-      );
-      if (!caveTabReady || !shouldContinue(generation)) return;
-    }
-
-    const fieldTab = findVisibleMatching(
-      "button.xs-seg-b[role='tab']",
-      (button) => button.textContent.trim() === "Linh điền",
-    );
-    if (!fieldTab) {
-      console.warn("[AT-SP] Không tìm thấy tab Linh điền trong Động phủ.");
+    if (!(await activateImmortalTab(findCaveTab, generation))) {
+      if (shouldContinue(generation)) {
+        console.warn("[AT-SP] Không mở được tab Động phủ.");
+      }
       return;
     }
 
-    if (!isImmortalTabSelected(fieldTab)) {
-      fieldTab.click();
-      const fieldTabReady = await waitFor(
-        () => isImmortalTabSelected(fieldTab),
-        3_000,
-        generation,
-      );
-      if (!fieldTabReady || !shouldContinue(generation)) return;
+    const findFieldTab = () =>
+      findImmortalSegmentTab("Linh điền", ".xs-body.tab-cave");
+    if (!findFieldTab()) {
+      console.warn("[AT-SP] Không tìm thấy tab Linh điền trong Động phủ.");
+      return;
+    }
+    if (!(await activateImmortalTab(findFieldTab, generation))) {
+      if (shouldContinue(generation)) {
+        console.warn("[AT-SP] Không mở được tab Linh điền trong Động phủ.");
+      }
+      return;
+    }
+
+    const fieldPanel = await waitFor(
+      () =>
+        findVisibleMatching(
+          ".xs-body.tab-cave section.xs-panel.xs-field",
+          (panel) =>
+            panel.querySelector(".xs-title")?.textContent.trim() === "Linh điền",
+        ),
+      3_000,
+      generation,
+    );
+    if (!fieldPanel || !shouldContinue(generation)) {
+      console.warn("[AT-SP] Không tìm thấy bảng Linh điền đang hiển thị.");
+      return;
     }
 
     const collectAllButton = findVisibleMatching(
-      ".xs-acts button",
+      ".xs-body.tab-cave section.xs-panel.xs-field .xs-acts button",
       (button) =>
         /^Thu hết(?:\s*·\s*\d+)?$/.test(
           button.textContent.replace(/\s+/g, " ").trim(),
@@ -380,10 +403,12 @@
       console.info("[AT-SP] Động phủ: đã bấm Thu hết trong Linh điền.");
       await delay(ACTION_CLICK_DELAY_MS, generation);
       if (!shouldContinue(generation)) return;
+    } else {
+      console.info("[AT-SP] Động phủ: không có nút Thu hết khả dụng.");
     }
 
     const sowAllButton = findVisibleMatching(
-      ".xs-acts button",
+      ".xs-body.tab-cave section.xs-panel.xs-field .xs-acts button",
       (button) =>
         button.textContent.trim() === "Gieo hết" &&
         isImmortalActionButtonAvailable(button),
@@ -453,17 +478,16 @@
       await delay(ACTION_CLICK_DELAY_MS, generation);
       closeSowDialog();
       if (!shouldContinue(generation)) return;
+    } else {
+      console.info("[AT-SP] Động phủ: không có nút Gieo hết khả dụng.");
     }
   }
 
   async function claimImmortalTreasure(generation) {
     if (!isFeatureEnabled("immortalTreasure")) return;
 
-    const huntTab = findVisibleMatching(
-      "nav.xs-tabs[aria-label='Tiên giới'] button.xs-tab",
-      (button) => button.textContent.replace(/\s+/g, " ").trim() === "Săn",
-    );
-    if (!huntTab) {
+    const findHuntTab = () => findImmortalMainTab("Săn");
+    if (!findHuntTab()) {
       console.warn("[AT-SP] Không tìm thấy tab Săn để kiểm tra tầm bảo.");
       return;
     }
@@ -491,45 +515,28 @@
       if (!dialogClosed || !shouldContinue(generation)) return;
     }
 
-    if (
-      !huntTab.classList.contains("on") &&
-      huntTab.getAttribute("aria-selected") !== "true"
-    ) {
-      huntTab.click();
-    }
-    const huntTabActive = await waitFor(
-      () =>
-        huntTab.classList.contains("on") ||
-        huntTab.getAttribute("aria-selected") === "true",
-      3_000,
-      generation,
-    );
-    if (!huntTabActive || !shouldContinue(generation)) {
-      console.warn("[AT-SP] Không mở được tab Săn để kiểm tra tầm bảo.");
+    if (!(await activateImmortalTab(findHuntTab, generation))) {
+      if (shouldContinue(generation)) {
+        console.warn("[AT-SP] Không mở được tab Săn để kiểm tra tầm bảo.");
+      }
       return;
     }
 
-    const treasureTab = findVisibleMatching(
-      "button.xs-seg-b[role='tab']",
-      (button) => button.textContent.trim() === "Tầm bảo",
-    );
-    if (!treasureTab) {
+    const findTreasureTab = () =>
+      findImmortalSegmentTab("Tầm bảo", ".xs-body.tab-hunt");
+    if (!findTreasureTab()) {
       console.warn("[AT-SP] Không tìm thấy tab Tầm bảo trong mục Săn.");
       return;
     }
-
-    if (!isImmortalTabSelected(treasureTab)) {
-      treasureTab.click();
-      const treasureTabReady = await waitFor(
-        () => isImmortalTabSelected(treasureTab),
-        3_000,
-        generation,
-      );
-      if (!treasureTabReady || !shouldContinue(generation)) return;
+    if (!(await activateImmortalTab(findTreasureTab, generation))) {
+      if (shouldContinue(generation)) {
+        console.warn("[AT-SP] Không mở được tab Tầm bảo trong mục Săn.");
+      }
+      return;
     }
 
     const claimButton = findVisibleMatching(
-      "button.xb.gold.block:not(.ghost)",
+      ".xs-body.tab-hunt button.xb.gold.block:not(.ghost)",
       (button) =>
         isImmortalActionButtonAvailable(button) &&
         button.textContent.replace(/\s+/g, " ").trim() === "Nhận đồ",
@@ -546,14 +553,14 @@
     const goButton = await waitFor(
       () => {
         const destinationRow = findVisibleMatching(
-          ".xs-row.xtb-place",
+          ".xs-body.tab-hunt .xs-row.xtb-place",
           (row) =>
             row.querySelector("b")?.textContent.trim() ===
             selectedImmortalTreasureLocation,
         );
         return destinationRow
           ? findVisibleMatching(
-              ".xs-row.xtb-place button",
+              ".xs-body.tab-hunt .xs-row.xtb-place button",
               (button) =>
                 button.closest(".xs-row.xtb-place") === destinationRow &&
                 isImmortalActionButtonAvailable(button) &&
@@ -586,48 +593,35 @@
       return;
     }
 
-    const craftingTab = findVisibleMatching(
-      "nav.xs-tabs[aria-label='Tiên giới'] button.xs-tab",
-      (button) => button.textContent.replace(/\s+/g, " ").trim() === "Chế tạo",
-    );
-    if (!craftingTab) {
+    const findCraftingTab = () => findImmortalMainTab("Chế tạo");
+    if (!findCraftingTab()) {
       console.warn("[AT-SP] Không tìm thấy tab Chế tạo trong Tiên giới.");
       return;
     }
-
-    if (!isImmortalTabSelected(craftingTab)) {
-      craftingTab.click();
-      const craftingTabReady = await waitFor(
-        () => isImmortalTabSelected(craftingTab),
-        3_000,
-        generation,
-      );
-      if (!craftingTabReady || !shouldContinue(generation)) return;
-    }
-
-    const alchemyTab = findVisibleMatching(
-      "button.xs-seg-b[role='tab']",
-      (button) => button.textContent.trim() === "Luyện đan",
-    );
-    if (!alchemyTab) {
-      console.warn("[AT-SP] Không tìm thấy tab Luyện đan trong Chế tạo.");
+    if (!(await activateImmortalTab(findCraftingTab, generation))) {
+      if (shouldContinue(generation)) {
+        console.warn("[AT-SP] Không mở được tab Chế tạo trong Tiên giới.");
+      }
       return;
     }
 
-    if (!isImmortalTabSelected(alchemyTab)) {
-      alchemyTab.click();
-      const alchemyTabReady = await waitFor(
-        () => isImmortalTabSelected(alchemyTab),
-        3_000,
-        generation,
-      );
-      if (!alchemyTabReady || !shouldContinue(generation)) return;
+    const findAlchemyTab = () =>
+      findImmortalSegmentTab("Luyện đan", ".xs-body.tab-furnace");
+    if (!findAlchemyTab()) {
+      console.warn("[AT-SP] Không tìm thấy tab Luyện đan trong Chế tạo.");
+      return;
+    }
+    if (!(await activateImmortalTab(findAlchemyTab, generation))) {
+      if (shouldContinue(generation)) {
+        console.warn("[AT-SP] Không mở được tab Luyện đan trong Chế tạo.");
+      }
+      return;
     }
 
     const openFurnaceButton = await waitFor(
       () =>
         findVisibleMatching(
-          "button.xb.gold.block.pulse:not(.ghost)",
+          ".xs-body.tab-furnace button.xb.gold.block.pulse:not(.ghost)",
           (button) =>
             isImmortalActionButtonAvailable(button) &&
             button.textContent.replace(/\s+/g, " ").trim() === "Mở lò",
@@ -648,14 +642,14 @@
     const brewButton = await waitFor(
       () => {
         const alchemyRow = findVisibleMatching(
-          ".xs-row",
+          ".xs-body.tab-furnace .xs-row",
           (row) =>
             row.querySelector(".xs-row-tx > b")?.textContent.trim() ===
             selectedImmortalAlchemyRecipe,
         );
         if (!alchemyRow) return null;
         return findVisibleMatching(
-          ".xs-row button.xb.sm:not(.ghost)",
+          ".xs-body.tab-furnace .xs-row button.xb.sm:not(.ghost)",
           (button) =>
             button.closest(".xs-row") === alchemyRow &&
             isImmortalActionButtonAvailable(button) &&
