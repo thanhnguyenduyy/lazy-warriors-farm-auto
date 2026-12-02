@@ -24,6 +24,6 @@ Bản userscript **tự động hóa** cho SSV Farm.
 - Tab **Chung** chọn chu kỳ kiểm tra tác vụ Tiên giới: **0.5 giây**, **1 giây** (mặc định), **1 phút** hoặc **20 phút**.
 - Tab **Chế tạo** có công tắc **Luyện đan** và chọn công thức tự luyện (mặc định **Tụ Khí Đan**); chọn **Không chọn** để tắt tự luyện.
 - Tiên giới có tùy chọn bật/tắt riêng cho **Thu tu vi**.
-- Nút Tiên giới có class `.ghost` sẽ được bỏ qua; **Mở lò** được kiểm tra trong **Chế tạo → Luyện đan**, còn **Tầm bảo → Linh Sơn** được xử lý ở tab **Săn**.
+- Tab **Săn** có một công tắc **Tầm bảo**: tự nhận đồ rồi đi đến địa điểm đã chọn (mặc định **Linh Sơn**). Nút Tiên giới có class `.ghost` sẽ được bỏ qua; **Mở lò** được kiểm tra trong **Chế tạo → Luyện đan**.
 - Động phủ có công tắc riêng và chọn cây Linh điền (mặc định **Linh Thảo**); tự động thu hết khi khả dụng rồi mở **Gieo hết** và gieo cây đã chọn.
 - `@updateURL`/`@downloadURL` trỏ tới repo `thanhnguyenduyy/lazy-warriors-farm-auto`. Khi phát hành, hãy đồng bộ `@version` trong từng cặp file `.meta.js` và `.user.js`.

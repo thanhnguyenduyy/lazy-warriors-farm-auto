@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Lazy Warriors Farm Auto - Tiên giới
 // @namespace    local.at-sp.notification-monitor
-// @version      1.0.2
+// @version      1.0.3
 // @description  Automates immortal realm tasks.
 // @match        https://at-sp.ssvhue.work/*
 // @updateURL    https://raw.githubusercontent.com/thanhnguyenduyy/lazy-warriors-farm-auto/refs/heads/main/script.tien-gioi.meta.js
@@ -31,9 +31,17 @@
     "Ngọc Lộ Thảo",
     "Xích Linh Quả",
   ];
+  const IMMORTAL_TREASURE_LOCATION_OPTIONS = [
+    "Linh Sơn",
+    "Huyết Cốc",
+    "Lôi Trạch",
+    "Long Uyên",
+  ];
   const NO_SELECTION_OPTION = "Không chọn";
   const IMMORTAL_ALCHEMY_OPTIONS = ["Tụ Khí Đan", NO_SELECTION_OPTION];
   const IMMORTAL_CAVE_CROP_STORAGE_KEY = "at-sp.immortal.cave-crop";
+  const IMMORTAL_TREASURE_LOCATION_STORAGE_KEY =
+    "at-sp.immortal.treasure-location";
   const IMMORTAL_ALCHEMY_RECIPE_STORAGE_KEY =
     "at-sp.immortal.alchemy-recipe";
   const IMMORTAL_CHECK_INTERVAL_STORAGE_KEY =
@@ -46,7 +54,6 @@
       icon: "☁️",
       features: [
         { key: "immortalTreasure", label: "Tầm bảo" },
-        { key: "immortalLinhSon", label: "Đi Linh Sơn" },
         { key: "immortalCollectCultivation", label: "Thu tu vi" },
         { key: "immortalCave", label: "Linh điền" },
         { key: "immortalAlchemy", label: "Luyện đan" },
@@ -69,6 +76,11 @@
     IMMORTAL_CAVE_CROP_STORAGE_KEY,
     IMMORTAL_CAVE_CROP_OPTIONS,
     "Linh Thảo",
+  );
+  let selectedImmortalTreasureLocation = readStoredOption(
+    IMMORTAL_TREASURE_LOCATION_STORAGE_KEY,
+    IMMORTAL_TREASURE_LOCATION_OPTIONS,
+    "Linh Sơn",
   );
   let selectedImmortalAlchemyRecipe = readStoredOption(
     IMMORTAL_ALCHEMY_RECIPE_STORAGE_KEY,
@@ -432,9 +444,7 @@
   }
 
   async function claimImmortalTreasure(generation) {
-    if (!isFeatureEnabled("immortalTreasure") && !isFeatureEnabled("immortalLinhSon")) {
-      return;
-    }
+    if (!isFeatureEnabled("immortalTreasure")) return;
 
     const huntTab = findVisibleMatching(
       "nav.xs-tabs[aria-label='Tiên giới'] button.xs-tab",
@@ -505,58 +515,59 @@
       if (!treasureTabReady || !shouldContinue(generation)) return;
     }
 
-    if (isFeatureEnabled("immortalTreasure")) {
-      const claimButton = findVisibleMatching(
-        "button.xb.gold.block:not(.ghost)",
-        (button) =>
-          isImmortalActionButtonAvailable(button) &&
-          button.textContent.replace(/\s+/g, " ").trim() === "Nhận đồ",
-      );
-      if (claimButton) {
-        claimButton.click();
-        console.info("[AT-SP] Tiên giới: đã bấm Nhận đồ trong tab Săn.");
-        await delay(ACTION_CLICK_DELAY_MS, generation);
-        if (!shouldContinue(generation)) return;
-      } else {
-        console.info("[AT-SP] Tiên giới: tab Săn chưa có chuyến tầm bảo để nhận.");
-      }
+    const claimButton = findVisibleMatching(
+      "button.xb.gold.block:not(.ghost)",
+      (button) =>
+        isImmortalActionButtonAvailable(button) &&
+        button.textContent.replace(/\s+/g, " ").trim() === "Nhận đồ",
+    );
+    if (claimButton) {
+      claimButton.click();
+      console.info("[AT-SP] Tiên giới: đã bấm Nhận đồ trong tab Săn.");
+      await delay(ACTION_CLICK_DELAY_MS, generation);
+      if (!shouldContinue(generation)) return;
+    } else {
+      console.info("[AT-SP] Tiên giới: tab Săn chưa có chuyến tầm bảo để nhận.");
     }
 
-    if (isFeatureEnabled("immortalLinhSon")) {
-      const goButton = await waitFor(
-        () => {
-          const linhSonRow = findVisibleMatching(
-            ".xs-row.xtb-place",
-            (row) => row.querySelector("b")?.textContent.trim() === "Linh Sơn",
-          );
-          return linhSonRow
-            ? findVisibleMatching(
-                ".xs-row.xtb-place button",
-                (button) =>
-                  button.closest(".xs-row.xtb-place") === linhSonRow &&
-                  isImmortalActionButtonAvailable(button) &&
-                  button.textContent.trim() === "Đi",
-              )
-            : null;
-        },
-        3_000,
-        generation,
+    const goButton = await waitFor(
+      () => {
+        const destinationRow = findVisibleMatching(
+          ".xs-row.xtb-place",
+          (row) =>
+            row.querySelector("b")?.textContent.trim() ===
+            selectedImmortalTreasureLocation,
+        );
+        return destinationRow
+          ? findVisibleMatching(
+              ".xs-row.xtb-place button",
+              (button) =>
+                button.closest(".xs-row.xtb-place") === destinationRow &&
+                isImmortalActionButtonAvailable(button) &&
+                button.textContent.trim() === "Đi",
+            )
+          : null;
+      },
+      3_000,
+      generation,
+    );
+    if (!shouldContinue(generation)) return;
+    if (!goButton) {
+      console.info(
+        `[AT-SP] Tiên giới: ${selectedImmortalTreasureLocation} chưa sẵn sàng để khởi hành.`,
       );
-      if (!shouldContinue(generation)) return;
-      if (!goButton) {
-        console.info("[AT-SP] Tiên giới: Linh Sơn chưa sẵn sàng để khởi hành.");
-        return;
-      }
-      goButton.click();
-      console.info("[AT-SP] Tiên giới: đã khởi hành đến Linh Sơn.");
-      await delay(ACTION_CLICK_DELAY_MS, generation);
+      return;
     }
+    goButton.click();
+    console.info(
+      `[AT-SP] Tiên giới: đã khởi hành đến ${selectedImmortalTreasureLocation}.`,
+    );
+    await delay(ACTION_CLICK_DELAY_MS, generation);
   }
 
   async function checkImmortalFurnaceNotifications(generation) {
     const hasEnabledImmortalTask =
       isFeatureEnabled("immortalTreasure") ||
-      isFeatureEnabled("immortalLinhSon") ||
       isFeatureEnabled("immortalCollectCultivation") ||
       isFeatureEnabled("immortalCave") ||
       (isFeatureEnabled("immortalAlchemy") &&
@@ -1208,6 +1219,19 @@
   });
   setCompactSpacing(immortalCaveControl, "4px");
 
+  const immortalTreasureControl = document.createElement("div");
+  Object.assign(immortalTreasureControl.style, {
+    display: "grid",
+    gridTemplateColumns: "minmax(0, 1fr)",
+    gap: "3px",
+    margin: "0",
+    padding: "4px",
+    border: "1px solid #e3ebe2",
+    borderRadius: "8px",
+    background: "#fff",
+  });
+  setCompactSpacing(immortalTreasureControl, "4px");
+
   const immortalAlchemyControl = document.createElement("div");
   Object.assign(immortalAlchemyControl.style, {
     display: "grid",
@@ -1333,7 +1357,8 @@
       key: "hunt",
       label: "Săn",
       icon: "nav-x-hunt.webp",
-      featureKeys: ["immortalTreasure", "immortalLinhSon"],
+      featureKeys: ["immortalTreasure"],
+      control: immortalTreasureControl,
     },
     {
       key: "trial",
@@ -1732,6 +1757,18 @@
       console.info(`[AT-SP] Cây gieo mặc định trong Linh điền: ${value}.`);
     },
     immortalCaveControl,
+  );
+  createSimpleSelect(
+    "Đi đến:",
+    "Địa điểm tầm bảo",
+    IMMORTAL_TREASURE_LOCATION_OPTIONS,
+    selectedImmortalTreasureLocation,
+    (value) => {
+      selectedImmortalTreasureLocation = value;
+      storeOption(IMMORTAL_TREASURE_LOCATION_STORAGE_KEY, value);
+      console.info(`[AT-SP] Địa điểm tầm bảo: ${value}.`);
+    },
+    immortalTreasureControl,
   );
   createSimpleSelect(
     "Công thức:",
