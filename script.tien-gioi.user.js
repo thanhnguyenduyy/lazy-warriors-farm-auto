@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Lazy Warriors Farm Auto - Tiên giới
 // @namespace    local.at-sp.notification-monitor
-// @version      1.0.1
+// @version      1.0.2
 // @description  Automates immortal realm tasks.
 // @match        https://at-sp.ssvhue.work/*
 // @updateURL    https://raw.githubusercontent.com/thanhnguyenduyy/lazy-warriors-farm-auto/refs/heads/main/script.tien-gioi.meta.js
@@ -49,6 +49,7 @@
         { key: "immortalLinhSon", label: "Đi Linh Sơn" },
         { key: "immortalCollectCultivation", label: "Thu tu vi" },
         { key: "immortalCave", label: "Linh điền" },
+        { key: "immortalAlchemy", label: "Luyện đan" },
       ],
     },
   ];
@@ -62,7 +63,6 @@
   const ACTION_CLICK_DELAY_MS = 500;
   let isImmortalRunning = false;
   let immortalRunGeneration = 0;
-  let isImmortalManualRun = false;
   let immortalFurnaceIntervalId = null;
   let isImmortalFurnaceCheckActive = false;
   let selectedImmortalCaveCrop = readStoredOption(
@@ -118,7 +118,12 @@
     AUTOMATION_FEATURE_GROUPS.flatMap((group) =>
       group.features.map((feature) => [
         feature.key,
-        readStoredToggle(feature.key),
+        readStoredToggle(
+          feature.key,
+          feature.key === "immortalAlchemy"
+            ? selectedImmortalAlchemyRecipe !== NO_SELECTION_OPTION
+            : true,
+        ),
       ]),
     ),
   );
@@ -187,10 +192,7 @@
   }
 
   function shouldContinue(generation) {
-    return (
-      generation === immortalRunGeneration &&
-      (isImmortalRunning || isImmortalManualRun)
-    );
+    return generation === immortalRunGeneration && isImmortalRunning;
   }
 
   function waitFor(getElement, timeoutMs = 3_000, generation) {
@@ -551,20 +553,18 @@
     }
   }
 
-  async function checkImmortalFurnaceNotifications(generation, manual = false) {
+  async function checkImmortalFurnaceNotifications(generation) {
     const hasEnabledImmortalTask =
       isFeatureEnabled("immortalTreasure") ||
       isFeatureEnabled("immortalLinhSon") ||
       isFeatureEnabled("immortalCollectCultivation") ||
       isFeatureEnabled("immortalCave") ||
-      selectedImmortalAlchemyRecipe !== NO_SELECTION_OPTION;
+      (isFeatureEnabled("immortalAlchemy") &&
+        selectedImmortalAlchemyRecipe !== NO_SELECTION_OPTION);
     if (
-      (manual
-        ? !isImmortalManualRun || generation !== immortalRunGeneration
-        : !isImmortalRunning ||
-          generation !== immortalRunGeneration ||
-          !hasEnabledImmortalTask) ||
-      (!manual && isImmortalManualRun) ||
+      !isImmortalRunning ||
+      generation !== immortalRunGeneration ||
+      !hasEnabledImmortalTask ||
       isImmortalFurnaceCheckActive ||
       getVisibleDialog()
     ) {
@@ -574,9 +574,7 @@
     isImmortalFurnaceCheckActive = true;
 
     try {
-      console.info(
-        `[AT-SP] Tiên giới: bắt đầu lượt ${manual ? "Chạy ngay" : "tự động"}.`,
-      );
+      console.info("[AT-SP] Tiên giới: bắt đầu lượt tự động.");
       let immortalNav = findVisible("nav.xs-tabs[aria-label='Tiên giới']");
       if (!immortalNav) {
         const homeTab = findVisibleMatching(
@@ -637,7 +635,12 @@
       if (!shouldContinue(generation)) return;
       await claimImmortalTreasure(generation);
       if (!shouldContinue(generation)) return;
-      if (selectedImmortalAlchemyRecipe === NO_SELECTION_OPTION) return;
+      if (
+        !isFeatureEnabled("immortalAlchemy") ||
+        selectedImmortalAlchemyRecipe === NO_SELECTION_OPTION
+      ) {
+        return;
+      }
 
       const craftingTab = findVisibleMatching(
         "nav.xs-tabs[aria-label='Tiên giới'] button.xs-tab",
@@ -1323,7 +1326,7 @@
       key: "crafting",
       label: "Chế tạo",
       icon: "nav-x-furnace.webp",
-      featureKeys: [],
+      featureKeys: ["immortalAlchemy"],
       control: immortalAlchemyControl,
     },
     {
@@ -1462,90 +1465,11 @@
     }
   });
 
-  const immortalRunNowLabel = document.createElement("label");
-  Object.assign(immortalRunNowLabel.style, {
-    display: "flex",
-    alignItems: "center",
-    justifyContent: "space-between",
-    gap: "3px",
-    minHeight: "21px",
-    margin: "0",
-    padding: "0",
-    color: "#425849",
-    fontSize: "11px",
-    cursor: "pointer",
-  });
-  setCompactSpacing(immortalRunNowLabel);
-  immortalRunNowLabel.append(document.createTextNode("Chạy ngay"));
-
-  const immortalRunNowInput = document.createElement("input");
-  immortalRunNowInput.type = "checkbox";
-  immortalRunNowInput.checked = false;
-  immortalRunNowInput.setAttribute("role", "switch");
-  immortalRunNowInput.setAttribute(
-    "aria-label",
-    "Chạy ngay một lượt kiểm tra Tiên giới",
-  );
-  Object.assign(immortalRunNowInput.style, {
-    position: "absolute",
-    inset: "0",
-    width: "30px",
-    height: "18px",
-    margin: "0",
-    opacity: "0",
-    cursor: "pointer",
-  });
-  setCompactSpacing(immortalRunNowInput);
-
-  const immortalRunNowTrack = document.createElement("span");
-  Object.assign(immortalRunNowTrack.style, {
-    position: "relative",
-    display: "block",
-    flex: "0 0 30px",
-    width: "30px",
-    height: "18px",
-    borderRadius: "999px",
-    background: "#c5cec7",
-    transition: "background 120ms ease",
-  });
-  const immortalRunNowKnob = document.createElement("span");
-  Object.assign(immortalRunNowKnob.style, {
-    position: "absolute",
-    top: "2px",
-    left: "2px",
-    width: "14px",
-    height: "14px",
-    borderRadius: "50%",
-    background: "#fff",
-    boxShadow: "0 1px 3px #0003",
-    transition: "left 120ms ease",
-    pointerEvents: "none",
-  });
-  immortalRunNowTrack.append(immortalRunNowInput, immortalRunNowKnob);
-  immortalRunNowLabel.append(immortalRunNowTrack);
-  immortalRunNowInput.addEventListener("change", () => {
-    if (!immortalRunNowInput.checked) return;
-    immortalRunNowTrack.style.background = "#25834d";
-    immortalRunNowKnob.style.left = "14px";
-    void runImmortalFurnaceNow();
-  });
-
-  const immortalScheduleNote = document.createElement("small");
-  immortalScheduleNote.textContent =
-    "Gạt bật để chạy một lượt ngay; xong sẽ tự tắt. Các mục Tiên giới đang bật dùng chu kỳ ở tab Chung.";
-  Object.assign(immortalScheduleNote.style, {
-    color: "#66776b",
-    fontSize: "10px",
-    lineHeight: "1.3",
-  });
-  setCompactSpacing(immortalScheduleNote);
   immortalSettingsPanel.append(
     immortalSettingsHeading,
     immortalControl,
     immortalAreaTabs,
     immortalAreaPanels,
-    immortalRunNowLabel,
-    immortalScheduleNote,
   );
 
   const worldPanels = document.createElement("div");
@@ -1810,8 +1734,8 @@
     immortalCaveControl,
   );
   createSimpleSelect(
-    "Luyện đan:",
-    "Đan dược tự động trong Chế tạo",
+    "Công thức:",
+    "Công thức luyện đan",
     IMMORTAL_ALCHEMY_OPTIONS,
     selectedImmortalAlchemyRecipe,
     (value) => {
@@ -1830,44 +1754,6 @@
     immortalControl.title = isImmortalRunning
       ? "Tiên giới đang kiểm tra theo các tùy chọn đã bật; bấm để dừng riêng Tiên giới."
       : `Bấm để bật lịch Tiên giới: các mục đang bật được kiểm tra mỗi ${selectedImmortalCheckInterval}.`;
-  }
-
-  async function runImmortalFurnaceNow() {
-    if (
-      immortalRunNowInput.disabled ||
-      isImmortalManualRun
-    ) {
-      return;
-    }
-
-    const generation = immortalRunGeneration;
-    isImmortalManualRun = true;
-    immortalRunNowInput.disabled = true;
-    immortalRunNowTrack.style.background = "#25834d";
-    immortalRunNowKnob.style.left = "14px";
-
-    try {
-      if (
-        !isFeatureEnabled("immortalTreasure") &&
-        !isFeatureEnabled("immortalLinhSon") &&
-        !isFeatureEnabled("immortalCollectCultivation") &&
-        !isFeatureEnabled("immortalCave") &&
-        selectedImmortalAlchemyRecipe === NO_SELECTION_OPTION
-      ) {
-        console.info("[AT-SP] Chạy ngay Tiên giới: bật ít nhất một tùy chọn Tiên giới trước.");
-        return;
-      }
-
-      await checkImmortalFurnaceNotifications(generation, true);
-    } catch (error) {
-      console.error("[AT-SP] Lỗi khi chạy ngay Tiên giới.", error);
-    } finally {
-      isImmortalManualRun = false;
-      immortalRunNowInput.checked = false;
-      immortalRunNowInput.disabled = false;
-      immortalRunNowTrack.style.background = "#c5cec7";
-      immortalRunNowKnob.style.left = "2px";
-    }
   }
 
   function scheduleImmortalFurnaceChecks(generation) {
