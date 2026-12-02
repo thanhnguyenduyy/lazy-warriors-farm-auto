@@ -1,8 +1,8 @@
 // ==UserScript==
-// @name         Lazy Warriors Farm Auto
+// @name         Lazy Warriors Farm Auto - Hạ Giới
 // @namespace    local.at-sp.notification-monitor
-// @version      2.78.74
-// @description  Automates farm tasks, neighbor help, games, restaurant, ranch, mythical beast, and immortal realm actions.
+// @version      1.0.0
+// @description  Automates lower-realm farm tasks, neighbor help, games, restaurant, and ranch.
 // @match        https://at-sp.ssvhue.work/*
 // @updateURL    https://raw.githubusercontent.com/thanhnguyenduyy/lazy-warriors-farm-auto/refs/heads/main/script.meta.js
 // @downloadURL  https://raw.githubusercontent.com/thanhnguyenduyy/lazy-warriors-farm-auto/refs/heads/main/script.user.js
@@ -18,6 +18,10 @@
   "use strict";
 
   if (window.top !== window.self) return;
+
+  const WORLD_LABEL = "Hạ Giới";
+  const PANEL_ICON = "🌾";
+  const SCRIPT_ID_PREFIX = "at-sp-lower";
 
   const GM_getValue =
     typeof globalThis.GM_getValue === "function"
@@ -136,9 +140,6 @@
   const RESTAURANT_CHECK_INTERVAL_MS = 60_000;
   const RANCH_CHECK_INTERVAL_MS = 60_000;
   const RANCH_INITIAL_DELAY_MS = 30_000;
-  const IMMORTAL_CHECK_INTERVAL_MS = 15 * 60 * 1_000;
-  const IMMORTAL_DRINK_COOLDOWN_MS = 60 * 60 * 1_000;
-  const IMMORTAL_ACTIVE_FEATURE_KEY = "immortalAutomation";
   const HONEY_TASK_PATTERN = /\d+\s*tổ ong có mật/i;
   const RIPE_FIELD_TASK_PATTERN = /\d+\s*ô ruộng chín/i;
   const FIELD_CARE_TASK_PATTERN = /\d+\s*ô ruộng cần chăm/i;
@@ -332,7 +333,6 @@
   const EXPLORATION_PLACE_SECOND_STORAGE_KEY = "at-sp.exploration-place-second";
   const EXPLORATION_PLACE_THIRD_STORAGE_KEY = "at-sp.exploration-place-third";
   const CONTROL_POSITION_STORAGE_KEY = "at-sp.control-position-v3";
-  const IMMORTAL_DRINK_TIMESTAMP_STORAGE_KEY = "at-sp.immortal.lastDrinkAt";
   const FEATURE_TOGGLE_STORAGE_PREFIX = "at-sp.feature.";
   const AUTOMATION_SCHEDULE_TOGGLE_KEY = "automationSchedule";
   const NEIGHBOR_HELP_ALLOWLIST_TOGGLE_KEY = "neighborHelpAllowlist";
@@ -392,17 +392,6 @@
         { key: "exploration", label: "Khám phá" },
         { key: "games", label: "Trò chơi" },
         { key: "villagers", label: "Dân Làng" },
-      ],
-    },
-    {
-      name: "Tiên giới",
-      icon: "☁️",
-      features: [
-        { key: "immortalFurnace", label: "Lò đan + Tụ Khí (15 phút)" },
-        { key: "immortalTreasure", label: "Tầm bảo (15 phút)" },
-        { key: "immortalLinhSon", label: "Đi Linh Sơn (15 phút)" },
-        { key: "immortalBrewTuKhi", label: "Luyện Tụ Khí Đan" },
-        // { key: "immortalDrink", label: "Uống đan dược (1 giờ)" },
       ],
     },
     {
@@ -470,18 +459,12 @@
   const MACHINE_RECIPE_READY_TIMEOUT_MS = 10_000;
   let isRunning = false;
   let runGeneration = 0;
-  let isImmortalRunning = false;
-  let immortalRunGeneration = 0;
-  let isImmortalManualRun = false;
   let activeCheckGeneration = null;
   let activeFeatureKey = null;
   let intervalId = null;
   let restaurantIntervalId = null;
   let ranchIntervalId = null;
   let ranchStartTimeoutId = null;
-  let immortalFurnaceIntervalId = null;
-  let isImmortalFurnaceCheckActive = false;
-  let lastImmortalDrinkAt = 0;
   let isRestaurantCheckActive = false;
   let isRanchCheckActive = false;
   let isNeighborCheckActive = false;
@@ -584,26 +567,6 @@
     }
   }
 
-  function readStoredTimestamp(key) {
-    try {
-      const stored = window.localStorage.getItem(key);
-      if (stored === null) return 0;
-      const timestamp = Number(stored);
-      if (!Number.isFinite(timestamp) || timestamp < 0) {
-        console.warn(`[AT-SP] Thời điểm đã lưu không hợp lệ (${key}).`);
-        return 0;
-      }
-      return timestamp;
-    } catch (error) {
-      console.warn(`[AT-SP] Không đọc được thời điểm đã lưu (${key}).`, error);
-      return 0;
-    }
-  }
-
-  lastImmortalDrinkAt = readStoredTimestamp(
-    IMMORTAL_DRINK_TIMESTAMP_STORAGE_KEY,
-  );
-
   function readStoredToggle(
     key,
     defaultValue = ![
@@ -611,7 +574,6 @@
       "neighborSilkworm",
       "games",
       "villagers",
-      "immortalDrink",
       NEIGHBOR_HELP_ALLOWLIST_TOGGLE_KEY,
     ].includes(key),
   ) {
@@ -845,17 +807,8 @@
   }
 
   function shouldContinue(generation) {
-    if (activeFeatureKey === IMMORTAL_ACTIVE_FEATURE_KEY) {
-      if (
-        generation !== immortalRunGeneration ||
-        (!isImmortalRunning && !isImmortalManualRun)
-      ) {
-        return false;
-      }
-    } else {
-      if (!isRunning || generation !== runGeneration) return false;
-      if (activeFeatureKey && !isFeatureEnabled(activeFeatureKey)) return false;
-    }
+    if (!isRunning || generation !== runGeneration) return false;
+    if (activeFeatureKey && !isFeatureEnabled(activeFeatureKey)) return false;
     return !stopForInsufficientResources();
   }
 
@@ -1003,8 +956,6 @@
       isRestaurantCheckActive ||
       isRanchCheckActive ||
       isGameCheckActive ||
-      isImmortalManualRun ||
-      isImmortalFurnaceCheckActive ||
       isImmortalRealmOpen() ||
       activeCheckGeneration !== null ||
       getVisibleDialog()
@@ -1206,8 +1157,6 @@
       isRestaurantCheckActive ||
       isRanchCheckActive ||
       isGameCheckActive ||
-      isImmortalManualRun ||
-      isImmortalFurnaceCheckActive ||
       isImmortalRealmOpen() ||
       activeCheckGeneration !== null ||
       getVisibleDialog()
@@ -2324,8 +2273,6 @@
       isRestaurantCheckActive ||
       isRanchCheckActive ||
       isGameCheckActive ||
-      isImmortalManualRun ||
-      isImmortalFurnaceCheckActive ||
       isImmortalRealmOpen() ||
       activeCheckGeneration !== null ||
       findVisible(".fm-visit-bar") ||
@@ -2612,8 +2559,6 @@
       isNeighborCheckActive ||
       isRestaurantCheckActive ||
       isRanchCheckActive ||
-      isImmortalManualRun ||
-      isImmortalFurnaceCheckActive ||
       isImmortalRealmOpen()
     ) {
       return;
@@ -3641,8 +3586,6 @@
       isNeighborCheckActive ||
       isRestaurantCheckActive ||
       isRanchCheckActive ||
-      isImmortalManualRun ||
-      isImmortalFurnaceCheckActive ||
       isImmortalRealmOpen() ||
       activeCheckGeneration !== null ||
       findVisible(".fm-visit-bar") ||
@@ -3756,8 +3699,6 @@
     if (
       !shouldContinue(generation) ||
       isPriorityCycleActive ||
-      isImmortalManualRun ||
-      isImmortalFurnaceCheckActive ||
       isImmortalRealmOpen()
     ) {
       return;
@@ -3777,423 +3718,6 @@
     }
   }
 
-  async function drinkImmortalMedicine(generation) {
-    if (!isFeatureEnabled("immortalDrink")) return;
-    if (Date.now() - lastImmortalDrinkAt < IMMORTAL_DRINK_COOLDOWN_MS) return;
-
-    const characterTab = findVisibleMatching(
-      "nav.xs-tabs[aria-label='Tiên giới'] button.xs-tab",
-      (button) =>
-        button.textContent.replace(/\s+/g, " ").trim() === "Nhân vật",
-    );
-    if (!characterTab) {
-      console.warn("[AT-SP] Không tìm thấy tab Nhân vật để kiểm tra đan dược.");
-      return;
-    }
-    if (!characterTab.classList.contains("on")) {
-      characterTab.click();
-      const characterTabReady = await waitFor(
-        () => characterTab.classList.contains("on"),
-        3_000,
-        generation,
-      );
-      if (!characterTabReady || !shouldContinue(generation)) return;
-    }
-
-    const bagTab = findVisibleMatching(
-      ".xs-seg[role='tablist'] button.xs-seg-b[role='tab']",
-      (button) => button.textContent.trim() === "Túi",
-    );
-    if (!bagTab) {
-      console.warn("[AT-SP] Không tìm thấy tab Túi để kiểm tra đan dược.");
-      return;
-    }
-    if (bagTab.getAttribute("aria-selected") !== "true") {
-      bagTab.click();
-      const bagTabReady = await waitFor(
-        () => bagTab.getAttribute("aria-selected") === "true",
-        3_000,
-        generation,
-      );
-      if (!bagTabReady || !shouldContinue(generation)) return;
-    }
-
-    const medicinePanel = await waitFor(
-      () =>
-        findVisibleMatching("section.xs-panel", (panel) => {
-          const title = panel.querySelector(".xs-title")?.textContent.trim();
-          return title === "Đan dược";
-        }),
-      3_000,
-      generation,
-    );
-    if (!medicinePanel || !shouldContinue(generation)) {
-      console.warn("[AT-SP] Không tìm thấy mục Đan dược trong Túi.");
-      return;
-    }
-
-    const drinkButton = Array.from(
-      medicinePanel.querySelectorAll(".xs-row button"),
-    ).find(
-      (button) =>
-        button.textContent.trim() === "Uống" &&
-        !button.disabled &&
-        isVisible(button),
-    );
-    if (!drinkButton) {
-      console.info("[AT-SP] Tiên giới: không có đan dược khả dụng để uống.");
-      return;
-    }
-
-    drinkButton.click();
-    lastImmortalDrinkAt = Date.now();
-    storeOption(
-      IMMORTAL_DRINK_TIMESTAMP_STORAGE_KEY,
-      String(lastImmortalDrinkAt),
-    );
-    console.info("[AT-SP] Tiên giới: đã uống đan dược; lần uống tiếp theo sau 1 giờ.");
-    await delay(ACTION_CLICK_DELAY_MS, generation);
-  }
-
-  async function claimImmortalTreasure(generation) {
-    if (!isFeatureEnabled("immortalTreasure") && !isFeatureEnabled("immortalLinhSon")) {
-      return;
-    }
-
-    const huntTab = findVisibleMatching(
-      "nav.xs-tabs[aria-label='Tiên giới'] button.xs-tab",
-      (button) => button.textContent.replace(/\s+/g, " ").trim() === "Săn",
-    );
-    if (!huntTab) {
-      console.warn("[AT-SP] Không tìm thấy tab Săn để kiểm tra tầm bảo.");
-      return;
-    }
-
-    const notificationForm = findVisibleMatching("#dialog-form", (form) => {
-      return form.querySelector("#dialog-title")?.textContent.trim() === "Thông báo";
-    });
-    if (notificationForm) {
-      const closeButton = findVisibleMatching(
-        "#dialog-form .dialog-actions button",
-        (button) =>
-          button.textContent.trim() === "Đóng" && !button.disabled,
-      );
-      if (!closeButton) {
-        console.warn("[AT-SP] Không thể đóng thông báo trước khi mở tab Săn.");
-        return;
-      }
-      closeButton.click();
-      const dialogClosed = await waitFor(
-        () => !findVisible("#dialog-form"),
-        3_000,
-        generation,
-      );
-      if (!dialogClosed || !shouldContinue(generation)) return;
-    }
-
-    if (
-      !huntTab.classList.contains("on") &&
-      huntTab.getAttribute("aria-selected") !== "true"
-    ) {
-      huntTab.click();
-    }
-    const huntTabActive = await waitFor(
-      () =>
-        huntTab.classList.contains("on") ||
-        huntTab.getAttribute("aria-selected") === "true",
-      3_000,
-      generation,
-    );
-    if (!huntTabActive || !shouldContinue(generation)) {
-      console.warn("[AT-SP] Không mở được tab Săn để kiểm tra tầm bảo.");
-      return;
-    }
-
-    if (isFeatureEnabled("immortalTreasure")) {
-      const claimButton = findVisibleMatching(
-        "button.xb.gold.block",
-        (button) =>
-          !button.disabled &&
-          button.textContent.replace(/\s+/g, " ").trim() === "Nhận đồ",
-      );
-      if (claimButton) {
-        claimButton.click();
-        console.info("[AT-SP] Tiên giới: đã bấm Nhận đồ trong tab Săn.");
-        await delay(ACTION_CLICK_DELAY_MS, generation);
-        if (!shouldContinue(generation)) return;
-      } else {
-        console.info("[AT-SP] Tiên giới: tab Săn chưa có chuyến tầm bảo để nhận.");
-      }
-    }
-
-    if (isFeatureEnabled("immortalLinhSon")) {
-      const linhSonRow = findVisibleMatching(
-        ".xs-row.xtb-place",
-        (row) => row.querySelector("b")?.textContent.trim() === "Linh Sơn",
-      );
-      const goButton = linhSonRow
-        ? findVisibleMatching(
-            ".xs-row.xtb-place button",
-            (button) =>
-              button.closest(".xs-row.xtb-place") === linhSonRow &&
-              !button.disabled &&
-              button.textContent.trim() === "Đi",
-          )
-        : null;
-      if (!goButton) {
-        console.info("[AT-SP] Tiên giới: Linh Sơn chưa sẵn sàng để khởi hành.");
-        return;
-      }
-      goButton.click();
-      console.info("[AT-SP] Tiên giới: đã khởi hành đến Linh Sơn.");
-      await delay(ACTION_CLICK_DELAY_MS, generation);
-    }
-  }
-
-  async function checkImmortalFurnaceNotifications(generation, manual = false) {
-    const hasEnabledImmortalTask =
-      isFeatureEnabled("immortalFurnace") ||
-      isFeatureEnabled("immortalTreasure") ||
-      isFeatureEnabled("immortalLinhSon") ||
-      isFeatureEnabled("immortalBrewTuKhi");
-    if (
-      (manual
-        ? !isImmortalManualRun || generation !== immortalRunGeneration
-        : !isImmortalRunning ||
-          generation !== immortalRunGeneration ||
-          !hasEnabledImmortalTask) ||
-      (!manual && isImmortalManualRun) ||
-      isImmortalFurnaceCheckActive ||
-      isPriorityCycleActive ||
-      isNeighborCheckActive ||
-      isRestaurantCheckActive ||
-      isRanchCheckActive ||
-      isGameCheckActive ||
-      activeCheckGeneration !== null ||
-      findVisible(".fm-visit-bar") ||
-      getVisibleDialog()
-    ) {
-      return;
-    }
-
-    isImmortalFurnaceCheckActive = true;
-    activeFeatureKey = IMMORTAL_ACTIVE_FEATURE_KEY;
-
-    try {
-      console.info(
-        `[AT-SP] Tiên giới: bắt đầu lượt ${manual ? "Chạy ngay" : "tự động"}.`,
-      );
-      let immortalNav = findVisible("nav.xs-tabs[aria-label='Tiên giới']");
-      if (immortalNav) {
-        const returnButton = findVisibleMatching(
-          "button[aria-label='Về Hạ giới']",
-          (button) => !button.disabled,
-        );
-        if (!returnButton) {
-          console.warn("[AT-SP] Không tìm thấy nút Về Hạ giới trước khi kiểm tra.");
-          return;
-        }
-        returnButton.click();
-        const homeTabAvailable = await waitFor(
-          () =>
-            findVisibleMatching(
-              "button.tab[data-farm='home']",
-              () => true,
-            ),
-          5_000,
-          generation,
-        );
-        if (!homeTabAvailable || !shouldContinue(generation)) return;
-      }
-
-      const homeTab = findVisibleMatching(
-        "button.tab[data-farm='home']",
-        () => true,
-      );
-      if (!homeTab) {
-        console.warn("[AT-SP] Không tìm thấy tab Vườn để vào Tiên giới.");
-        return;
-      }
-      homeTab.click();
-
-      const homeIsActive = await waitFor(
-        () =>
-          findVisibleMatching(
-            "button.tab[data-farm='home']",
-            (tab) =>
-              tab.classList.contains("active") ||
-              tab.getAttribute("aria-selected") === "true",
-          ),
-        3_000,
-        generation,
-      );
-      if (!homeIsActive || !shouldContinue(generation)) return;
-
-      const enterImmortalButton = await waitFor(
-        () =>
-          findVisibleMatching(
-            "button.btn.fh-cta.fx-up",
-            (button) =>
-              !button.disabled &&
-              button.textContent.replace(/\s+/g, " ").includes("Lên Tiên giới"),
-          ),
-        5_000,
-        generation,
-      );
-      if (!enterImmortalButton || !shouldContinue(generation)) {
-        console.warn("[AT-SP] Không tìm thấy nút Lên Tiên giới trong Vườn.");
-        return;
-      }
-
-      enterImmortalButton.click();
-      immortalNav = await waitFor(
-        () => findVisible("nav.xs-tabs[aria-label='Tiên giới']"),
-        5_000,
-        generation,
-      );
-      if (!immortalNav || !shouldContinue(generation)) {
-        console.warn("[AT-SP] Không mở được Tiên giới để kiểm tra lò đan.");
-        return;
-      }
-
-      // Tạm tắt auto uống đan dược theo yêu cầu.
-      // await drinkImmortalMedicine(generation);
-      if (!shouldContinue(generation)) return;
-      await claimImmortalTreasure(generation);
-      if (!shouldContinue(generation)) return;
-      if (
-        !isFeatureEnabled("immortalFurnace") &&
-        !isFeatureEnabled("immortalBrewTuKhi")
-      ) {
-        console.info("[AT-SP] Tiên giới: bỏ qua kiểm tra lò đan vì tùy chọn đang tắt.");
-        return;
-      }
-
-      const bellButton = findVisibleMatching(
-        "button.xs-ib[aria-label^='Thông báo']",
-        (button) => !button.disabled,
-      );
-      if (!bellButton) {
-        console.warn("[AT-SP] Không tìm thấy nút Thông báo trong Tiên giới.");
-        return;
-      }
-
-      bellButton.click();
-      const notificationForm = await waitFor(
-        () =>
-          findVisibleMatching("#dialog-form", (form) => {
-            const title =
-              form.querySelector("#dialog-title")?.textContent.trim() ?? "";
-            return title === "Thông báo";
-          }),
-        3_000,
-        generation,
-      );
-      if (!notificationForm || !shouldContinue(generation)) {
-        console.warn("[AT-SP] Không mở được thông báo Tiên giới.");
-        return;
-      }
-
-      const furnaceNotification = Array.from(
-        notificationForm.querySelectorAll(".xs-bell-row.new"),
-      ).find((row) =>
-        /lò đan đã luyện xong|mở lò/i.test(
-          row.textContent.replace(/\s+/g, " ").trim(),
-        ),
-      );
-      if (!furnaceNotification) {
-        console.info("[AT-SP] Tiên giới: hiện không có thông báo lò đan cần xử lý.");
-        const closeButton = Array.from(
-          notificationForm.querySelectorAll(".dialog-actions button"),
-        ).find(
-          (button) =>
-            button.textContent.trim() === "Đóng" &&
-            !button.disabled &&
-            isVisible(button),
-        );
-        if (closeButton) {
-          closeButton.click();
-        } else {
-          console.warn(
-            "[AT-SP] Không tìm thấy thông báo lò đan hoặc nút Đóng thông báo.",
-          );
-        }
-        return;
-      }
-
-      console.info(
-        `[AT-SP] Tiên giới: đang mở thông báo lò đan: ${furnaceNotification.textContent.replace(/\s+/g, " ").trim()}.`,
-      );
-      furnaceNotification.click();
-      const openFurnaceButton = await waitFor(
-        () =>
-          findVisibleMatching(
-            "button.xb.gold.block.pulse",
-            (button) =>
-              !button.disabled &&
-              button.textContent.replace(/\s+/g, " ").trim() === "Mở lò",
-          ),
-        5_000,
-        generation,
-      );
-      if (!shouldContinue(generation)) return;
-      if (!openFurnaceButton) {
-        console.warn("[AT-SP] Không tìm thấy nút Mở lò sau khi mở thông báo.");
-        return;
-      }
-
-      openFurnaceButton.click();
-      console.info("[AT-SP] Tiên giới: đã bấm Mở lò từ thông báo.");
-      await delay(ACTION_CLICK_DELAY_MS, generation);
-
-      if (!isFeatureEnabled("immortalBrewTuKhi")) return;
-
-      const brewButton = await waitFor(
-        () => {
-          const tuKhiRow = findVisibleMatching(
-            ".xs-row",
-            (row) =>
-              row.querySelector(".xs-row-tx > b")?.textContent.trim() ===
-              "Tụ Khí Đan",
-          );
-          if (!tuKhiRow) return null;
-          return findVisibleMatching(
-            ".xs-row button.xb.sm",
-            (button) =>
-              button.closest(".xs-row") === tuKhiRow &&
-              !button.disabled &&
-              button.textContent.replace(/\s+/g, " ").trim() === "Luyện",
-          );
-        },
-        5_000,
-        generation,
-      );
-      if (!shouldContinue(generation)) return;
-      if (!brewButton) {
-        console.info("[AT-SP] Tiên giới: Tụ Khí Đan chưa đủ nguyên liệu hoặc không có nút Luyện khả dụng.");
-        return;
-      }
-      brewButton.click();
-      console.info("[AT-SP] Tiên giới: đã bấm Luyện Tụ Khí Đan.");
-      await delay(ACTION_CLICK_DELAY_MS, generation);
-    } finally {
-      const returnButton = findVisibleMatching(
-        "button[aria-label='Về Hạ giới']",
-        (button) => !button.disabled,
-      );
-      returnButton?.click();
-      if (returnButton) {
-        await new Promise((resolve) =>
-          window.setTimeout(resolve, ACTION_CLICK_DELAY_MS),
-        );
-      }
-      isImmortalFurnaceCheckActive = false;
-      if (activeFeatureKey === IMMORTAL_ACTIVE_FEATURE_KEY) {
-        activeFeatureKey = null;
-      }
-    }
-  }
-
   const controlPanel = document.createElement("section");
   function setCompactSpacing(element, padding = "0") {
     element.style.setProperty("margin", "0", "important");
@@ -4201,7 +3725,10 @@
     element.style.setProperty("box-sizing", "border-box");
   }
 
-  controlPanel.setAttribute("aria-label", "Điều khiển tự động Hạ Giới và Tiên giới");
+  controlPanel.setAttribute(
+    "aria-label",
+    `Điều khiển tự động ${WORLD_LABEL}`,
+  );
   Object.assign(controlPanel.style, {
     position: "fixed",
     left: "8px",
@@ -4251,7 +3778,7 @@
     flex: "1",
   });
   const panelTitle = document.createElement("strong");
-  panelTitle.textContent = "Auto Hạ Giới & Tiên giới";
+  panelTitle.textContent = `Auto ${WORLD_LABEL}`;
   panelTitle.style.fontSize = "12px";
   panelHeading.append(panelTitle);
 
@@ -4301,10 +3828,13 @@
 
   const expandButton = document.createElement("button");
   expandButton.type = "button";
-  expandButton.textContent = "⭐";
-  expandButton.setAttribute("aria-label", "Mở bảng điều khiển");
+  expandButton.textContent = PANEL_ICON;
+  expandButton.setAttribute(
+    "aria-label",
+    `Mở bảng điều khiển ${WORLD_LABEL}`,
+  );
   expandButton.setAttribute("aria-expanded", "false");
-  expandButton.title = "Mở bảng điều khiển";
+  expandButton.title = `Mở bảng điều khiển ${WORLD_LABEL}`;
   Object.assign(expandButton.style, {
     display: "grid",
     placeItems: "center",
@@ -4314,7 +3844,7 @@
     padding: "0",
     border: "0",
     background: "transparent",
-    color: "#e5a900",
+    color: "#25834d",
     font: "20px/1 system-ui, sans-serif",
     cursor: "pointer",
     lineHeight: "1",
@@ -4445,7 +3975,7 @@
   let currentTabEntry = null;
   const commonPanel = document.createElement("div");
   commonPanel.setAttribute("role", "tabpanel");
-  commonPanel.id = "at-sp-settings-general";
+  commonPanel.id = `${SCRIPT_ID_PREFIX}-settings-general`;
   Object.assign(commonPanel.style, {
     display: "block",
     margin: "0",
@@ -4876,11 +4406,10 @@
   }
 
   for (const [groupIndex, group] of AUTOMATION_FEATURE_GROUPS.entries()) {
-    if (group.name === "Tiên giới") continue;
 
     const groupPanel = document.createElement("div");
     groupPanel.setAttribute("role", "tabpanel");
-    groupPanel.id = `at-sp-settings-area-${groupIndex + 1}`;
+    groupPanel.id = `${SCRIPT_ID_PREFIX}-settings-area-${groupIndex + 1}`;
     groupPanel.hidden = true;
     Object.assign(groupPanel.style, {
       display: "none",
@@ -4971,7 +4500,7 @@
 
         const panel = document.createElement("div");
         panel.setAttribute("role", "tabpanel");
-        panel.id = `at-sp-settings-ranch-${sectionIndex + 1}`;
+        panel.id = `${SCRIPT_ID_PREFIX}-settings-ranch-${sectionIndex + 1}`;
         panel.hidden = !selected;
         Object.assign(panel.style, {
           display: selected ? "grid" : "none",
@@ -5234,155 +4763,6 @@
     settingsPanels.append(groupPanel);
   }
 
-  const immortalSettingsPanel = document.createElement("div");
-  immortalSettingsPanel.setAttribute("role", "tabpanel");
-  immortalSettingsPanel.id = "at-sp-settings-immortal";
-  Object.assign(immortalSettingsPanel.style, {
-    display: "grid",
-    gap: "6px",
-    margin: "0",
-    padding: "5px",
-    border: "1px solid #e3ebe2",
-    borderRadius: "10px",
-    background: "#fff",
-  });
-  setCompactSpacing(immortalSettingsPanel, "5px");
-
-  const immortalSettingsHeading = document.createElement("strong");
-  immortalSettingsHeading.textContent = "☁️ Tiên giới · Chung";
-  Object.assign(immortalSettingsHeading.style, {
-    margin: "0",
-    paddingBottom: "3px",
-    borderBottom: "1px solid #edf1ed",
-    color: "#304837",
-    fontSize: "11px",
-  });
-  setCompactSpacing(immortalSettingsHeading, "0 0 3px");
-  const immortalControl = document.createElement("button");
-  immortalControl.type = "button";
-  immortalControl.setAttribute("aria-pressed", "false");
-  Object.assign(immortalControl.style, {
-    width: "100%",
-    minHeight: "32px",
-    margin: "0",
-    padding: "6px 8px",
-    border: "0",
-    borderRadius: "10px",
-    color: "#fff",
-    background: "#157347",
-    font: "700 13px system-ui, sans-serif",
-    cursor: "pointer",
-    boxShadow: "0 3px 8px #15734733",
-  });
-  setCompactSpacing(immortalControl, "6px 8px");
-
-  const immortalFeatureList = createFeatureList();
-  const immortalFeatures = AUTOMATION_FEATURE_GROUPS.find(
-    (group) => group.name === "Tiên giới",
-  ).features;
-  for (const feature of immortalFeatures) {
-    appendFeatureToggle(feature, immortalFeatureList);
-  }
-
-  const immortalRunNowLabel = document.createElement("label");
-  Object.assign(immortalRunNowLabel.style, {
-    display: "flex",
-    alignItems: "center",
-    justifyContent: "space-between",
-    gap: "3px",
-    minHeight: "21px",
-    margin: "0",
-    padding: "0",
-    color: "#425849",
-    fontSize: "11px",
-    cursor: "pointer",
-  });
-  setCompactSpacing(immortalRunNowLabel);
-  immortalRunNowLabel.append(document.createTextNode("Chạy ngay"));
-
-  const immortalRunNowInput = document.createElement("input");
-  immortalRunNowInput.type = "checkbox";
-  immortalRunNowInput.checked = false;
-  immortalRunNowInput.setAttribute("role", "switch");
-  immortalRunNowInput.setAttribute(
-    "aria-label",
-    "Chạy ngay một lượt kiểm tra lò đan Tiên giới",
-  );
-  Object.assign(immortalRunNowInput.style, {
-    position: "absolute",
-    inset: "0",
-    width: "30px",
-    height: "18px",
-    margin: "0",
-    opacity: "0",
-    cursor: "pointer",
-  });
-  setCompactSpacing(immortalRunNowInput);
-
-  const immortalRunNowTrack = document.createElement("span");
-  Object.assign(immortalRunNowTrack.style, {
-    position: "relative",
-    display: "block",
-    flex: "0 0 30px",
-    width: "30px",
-    height: "18px",
-    borderRadius: "999px",
-    background: "#c5cec7",
-    transition: "background 120ms ease",
-  });
-  const immortalRunNowKnob = document.createElement("span");
-  Object.assign(immortalRunNowKnob.style, {
-    position: "absolute",
-    top: "2px",
-    left: "2px",
-    width: "14px",
-    height: "14px",
-    borderRadius: "50%",
-    background: "#fff",
-    boxShadow: "0 1px 3px #0003",
-    transition: "left 120ms ease",
-    pointerEvents: "none",
-  });
-  immortalRunNowTrack.append(immortalRunNowInput, immortalRunNowKnob);
-  immortalRunNowLabel.append(immortalRunNowTrack);
-  immortalRunNowInput.addEventListener("change", () => {
-    if (!immortalRunNowInput.checked) return;
-    immortalRunNowTrack.style.background = "#25834d";
-    immortalRunNowKnob.style.left = "14px";
-    void runImmortalFurnaceNow();
-  });
-
-  const immortalScheduleNote = document.createElement("small");
-  immortalScheduleNote.textContent =
-    "Gạt bật để chạy một lượt ngay; xong sẽ tự tắt. Mọi tác vụ Tiên giới đang bật được kiểm tra mỗi 15 phút.";
-  Object.assign(immortalScheduleNote.style, {
-    color: "#66776b",
-    fontSize: "10px",
-    lineHeight: "1.3",
-  });
-  setCompactSpacing(immortalScheduleNote);
-  immortalSettingsPanel.append(
-    immortalSettingsHeading,
-    immortalControl,
-    immortalFeatureList,
-    immortalRunNowLabel,
-    immortalScheduleNote,
-  );
-
-  const worldTabs = document.createElement("div");
-  worldTabs.setAttribute("role", "tablist");
-  worldTabs.setAttribute("aria-label", "Khu vực tự động");
-  Object.assign(worldTabs.style, {
-    display: "grid",
-    gridTemplateColumns: "repeat(2, minmax(0, 1fr))",
-    gap: "3px",
-    margin: "0",
-    padding: "2px",
-    borderRadius: "9px",
-    background: "#eaf1ea",
-  });
-  setCompactSpacing(worldTabs, "2px");
-
   const worldPanels = document.createElement("div");
   Object.assign(worldPanels.style, {
     margin: "0",
@@ -5392,7 +4772,7 @@
 
   const lowerWorldPanel = document.createElement("div");
   lowerWorldPanel.setAttribute("role", "tabpanel");
-  lowerWorldPanel.id = "at-sp-world-lower";
+  lowerWorldPanel.id = `${SCRIPT_ID_PREFIX}-world-lower`;
   Object.assign(lowerWorldPanel.style, {
     display: "grid",
     gap: "4px",
@@ -5401,63 +4781,7 @@
   });
   setCompactSpacing(lowerWorldPanel);
   lowerWorldPanel.append(settingsTabs, settingsPanels);
-
-  const immortalWorldPanel = document.createElement("div");
-  immortalWorldPanel.setAttribute("role", "tabpanel");
-  immortalWorldPanel.id = "at-sp-world-immortal";
-  immortalWorldPanel.hidden = true;
-  Object.assign(immortalWorldPanel.style, {
-    display: "none",
-    margin: "0",
-    padding: "0",
-  });
-  setCompactSpacing(immortalWorldPanel);
-  immortalWorldPanel.append(immortalSettingsPanel);
-
-  const worldTabEntries = [];
-  function createWorldTab(label, panel, selected) {
-    const tab = document.createElement("button");
-    tab.type = "button";
-    tab.setAttribute("role", "tab");
-    tab.setAttribute("aria-selected", String(selected));
-    tab.setAttribute("aria-controls", panel.id);
-    tab.textContent = label;
-    Object.assign(tab.style, {
-      minWidth: "0",
-      margin: "0",
-      padding: "6px 4px",
-      border: "0",
-      borderRadius: "7px",
-      color: selected ? "#fff" : "#53675a",
-      background: selected ? "#25834d" : "transparent",
-      font: "700 11px system-ui, sans-serif",
-      cursor: "pointer",
-    });
-    setCompactSpacing(tab, "6px 4px");
-    worldTabs.append(tab);
-    worldTabEntries.push({ tab, panel });
-  }
-
-  createWorldTab("Hạ Giới", lowerWorldPanel, true);
-  createWorldTab("Tiên giới", immortalWorldPanel, false);
-  worldPanels.append(lowerWorldPanel, immortalWorldPanel);
-
-  worldTabs.addEventListener("click", (event) => {
-    const clickedTab = event.target.closest("button[role='tab']");
-    const selectedEntry = worldTabEntries.find(
-      (entry) => entry.tab === clickedTab,
-    );
-    if (!selectedEntry) return;
-
-    for (const entry of worldTabEntries) {
-      const active = entry === selectedEntry;
-      entry.tab.setAttribute("aria-selected", String(active));
-      entry.tab.style.color = active ? "#fff" : "#53675a";
-      entry.tab.style.background = active ? "#25834d" : "transparent";
-      entry.panel.hidden = !active;
-      entry.panel.style.display = active ? "grid" : "none";
-    }
-  });
+  worldPanels.append(lowerWorldPanel);
 
   settingsTabs.addEventListener("click", (event) => {
     const tab = event.target.closest("button[role='tab']");
@@ -5578,7 +4902,7 @@
       outline: "0",
       background: "transparent",
       "border-radius": "0",
-      color: "#e5a900",
+      color: "#25834d",
       "text-align": "center",
       "text-indent": "0",
       "text-transform": "none",
@@ -5697,12 +5021,10 @@
     expandButton.setAttribute("aria-expanded", String(expanded));
     expandButton.setAttribute(
       "aria-label",
-      expanded ? "Thu gọn bảng điều khiển" : "Mở bảng điều khiển",
+      `${expanded ? "Thu gọn" : "Mở"} bảng điều khiển ${WORLD_LABEL}`,
     );
-    expandButton.title = expanded
-      ? "Thu gọn bảng điều khiển"
-      : "Mở bảng điều khiển";
-    expandButton.textContent = "⭐";
+    expandButton.title = `${expanded ? "Thu gọn" : "Mở"} bảng điều khiển ${WORLD_LABEL}`;
+    expandButton.textContent = PANEL_ICON;
     applyPanelAppearance(expanded);
   }
   expandButton.addEventListener("click", () => {
@@ -5719,7 +5041,7 @@
     }
   });
   applyPanelAppearance(false);
-  panelContent.append(worldTabs, worldPanels);
+  panelContent.append(worldPanels);
   controlPanel.append(panelHeader, panelContent);
 
   createCropSelect(
@@ -5859,97 +5181,6 @@
       : "Hạ Giới đang dừng; bấm để bắt đầu tự động Hạ Giới.";
   }
 
-  function updateImmortalControl() {
-    immortalControl.textContent = isImmortalRunning
-      ? "⏸ Dừng tự động Tiên giới"
-      : "▶ Bật tự động Tiên giới";
-    immortalControl.setAttribute("aria-pressed", String(isImmortalRunning));
-    immortalControl.style.background = isImmortalRunning ? "#b42318" : "#157347";
-    immortalControl.title = isImmortalRunning
-      ? "Tiên giới đang kiểm tra theo các tùy chọn đã bật; bấm để dừng riêng Tiên giới."
-      : "Bấm để bật lịch Tiên giới: mọi tác vụ đang bật được kiểm tra mỗi 15 phút.";
-  }
-
-  function waitForLowerWorldIdle(generation, timeoutMs = 30_000) {
-    return new Promise((resolve) => {
-      const deadline = Date.now() + timeoutMs;
-      const poll = () => {
-        if (
-          generation !== immortalRunGeneration ||
-          !isImmortalManualRun
-        ) {
-          resolve(false);
-          return;
-        }
-        if (
-          !isPriorityCycleActive &&
-          !isNeighborCheckActive &&
-          !isRestaurantCheckActive &&
-          !isRanchCheckActive &&
-          !isGameCheckActive &&
-          !isImmortalFurnaceCheckActive &&
-          activeCheckGeneration === null &&
-          !findVisible(".fm-visit-bar") &&
-          !getVisibleDialog()
-        ) {
-          resolve(true);
-          return;
-        }
-        if (Date.now() >= deadline) {
-          resolve(false);
-          return;
-        }
-        window.setTimeout(poll, 100);
-      };
-      poll();
-    });
-  }
-
-  async function runImmortalFurnaceNow() {
-    if (
-      immortalRunNowInput.disabled ||
-      isImmortalManualRun
-    ) {
-      return;
-    }
-
-    const generation = immortalRunGeneration;
-    isImmortalManualRun = true;
-    immortalRunNowInput.disabled = true;
-    immortalRunNowTrack.style.background = "#25834d";
-    immortalRunNowKnob.style.left = "14px";
-
-    try {
-      if (
-        !isFeatureEnabled("immortalFurnace") &&
-        !isFeatureEnabled("immortalTreasure") &&
-        !isFeatureEnabled("immortalLinhSon") &&
-        !isFeatureEnabled("immortalBrewTuKhi")
-      ) {
-        console.info("[AT-SP] Chạy ngay Tiên giới: bật ít nhất một tùy chọn Tiên giới trước.");
-        return;
-      }
-
-      console.info("[AT-SP] Chạy ngay Tiên giới: đang chờ Hạ Giới hoàn tất tác vụ hiện tại.");
-      if (!(await waitForLowerWorldIdle(generation))) {
-        console.warn(
-          "[AT-SP] Chạy ngay Tiên giới không thể bắt đầu: tác vụ khác chưa kết thúc sau 30 giây.",
-        );
-        return;
-      }
-
-      await checkImmortalFurnaceNotifications(generation, true);
-    } catch (error) {
-      console.error("[AT-SP] Lỗi khi chạy ngay Tiên giới.", error);
-    } finally {
-      isImmortalManualRun = false;
-      immortalRunNowInput.checked = false;
-      immortalRunNowInput.disabled = false;
-      immortalRunNowTrack.style.background = "#c5cec7";
-      immortalRunNowKnob.style.left = "2px";
-    }
-  }
-
   function scheduleRanchChecks(generation) {
     ranchStartTimeoutId = window.setTimeout(() => {
       ranchStartTimeoutId = null;
@@ -5961,18 +5192,6 @@
         RANCH_CHECK_INTERVAL_MS,
       );
     }, RANCH_INITIAL_DELAY_MS);
-  }
-
-  function scheduleImmortalFurnaceChecks(generation) {
-    if (immortalFurnaceIntervalId !== null) {
-      window.clearInterval(immortalFurnaceIntervalId);
-      immortalFurnaceIntervalId = null;
-    }
-    if (!isImmortalRunning) return;
-    immortalFurnaceIntervalId = window.setInterval(
-      () => void checkImmortalFurnaceNotifications(generation),
-      IMMORTAL_CHECK_INTERVAL_MS,
-    );
   }
 
   function restartInterval() {
@@ -6063,28 +5282,7 @@
     scheduleRanchChecks(generation);
   });
 
-  immortalControl.addEventListener("click", () => {
-    if (isImmortalRunning) {
-      isImmortalRunning = false;
-      immortalRunGeneration += 1;
-      if (immortalFurnaceIntervalId !== null) {
-        window.clearInterval(immortalFurnaceIntervalId);
-        immortalFurnaceIntervalId = null;
-      }
-      updateImmortalControl();
-      console.info("[AT-SP] Đã dừng tự động Tiên giới.");
-      return;
-    }
-
-    isImmortalRunning = true;
-    immortalRunGeneration += 1;
-    scheduleImmortalFurnaceChecks(immortalRunGeneration);
-    updateImmortalControl();
-    console.info("[AT-SP] Đã bật tự động Tiên giới; kiểm tra mỗi 15 phút.");
-  });
-
   updateControl();
-  updateImmortalControl();
   document.body.append(controlPanel);
   if (savedControlPosition) {
     const bounds = controlPanel.getBoundingClientRect();

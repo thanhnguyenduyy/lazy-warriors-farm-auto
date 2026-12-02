@@ -4,16 +4,26 @@ Bản userscript **tự động hóa** cho SSV Farm.
 
 ## Tệp trong thư mục
 
-- `script.user.js`: userscript auto (cài bản này).
-- `script.meta.js`: metadata cập nhật.
+- `script.user.js`: userscript tự động Hạ Giới.
+- `script.meta.js`: metadata cập nhật Hạ Giới.
+- `script.tien-gioi.user.js`: userscript tự động Tiên giới.
+- `script.tien-gioi.meta.js`: metadata cập nhật Tiên giới.
 
 ## Cài đặt
 
 1. Cài trình quản lý userscript (Tampermonkey/Userscripts).
-2. Cài [script.user.js](./script.user.js).
-3. Mở `https://at-sp.ssvhue.work/`, tải lại trang và mở bảng điều khiển bằng **icon ngôi sao (⭐)**.
+2. Cài [script.user.js](./script.user.js) để tự động Hạ Giới.
+3. Cài [script.tien-gioi.user.js](./script.tien-gioi.user.js) để tự động Tiên giới.
+4. Mở `https://at-sp.ssvhue.work/` và tải lại trang. Dùng **⭐** để mở cài đặt Tiên giới hoặc **🌾** để mở cài đặt Hạ Giới.
 
 ## Ghi chú
 
 - Đây là bản tách riêng khỏi Guild Chat. Nếu cần chat, cài thêm bản chat chung (`lazy-warriors-farm-chat`).
-- `@updateURL`/`@downloadURL` trỏ tới repo `thanhnguyenduyy/lazy-warriors-farm-auto`. Khi phát hành, hãy đồng bộ `@version` giữa `script.meta.js` và `script.user.js`.
+- Hai bảng điều khiển có tùy chọn riêng theo từng thế giới và lưu vị trí độc lập.
+- Cài đặt Tiên giới được chia theo tab **Chung**, **Nhân vật**, **Động phủ**, **Chế tạo**, **Săn**, **Thử thách** và **Tông Môn**.
+- Tab **Chung** chọn chu kỳ kiểm tra tác vụ Tiên giới: **0.5 giây**, **1 giây** (mặc định), **1 phút** hoặc **20 phút**.
+- Tab **Chế tạo** chọn đan dược tự luyện (mặc định **Tụ Khí Đan**); chọn **Không chọn** để tắt tự luyện.
+- Tiên giới có tùy chọn bật/tắt riêng cho **Thu tu vi**.
+- Nút Tiên giới có class `.ghost` sẽ được bỏ qua; **Mở lò** được kiểm tra trong **Chế tạo → Luyện đan**, còn **Tầm bảo → Linh Sơn** được xử lý ở tab **Săn**.
+- Động phủ có công tắc riêng và chọn cây Linh điền (mặc định **Linh Thảo**); tự động thu hết khi khả dụng rồi mở **Gieo hết** và gieo cây đã chọn.
+- `@updateURL`/`@downloadURL` trỏ tới repo `thanhnguyenduyy/lazy-warriors-farm-auto`. Khi phát hành, hãy đồng bộ `@version` trong từng cặp file `.meta.js` và `.user.js`.

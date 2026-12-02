@@ -1,8 +1,8 @@
 // ==UserScript==
-// @name         Lazy Warriors Farm Auto
+// @name         Lazy Warriors Farm Auto - Hạ Giới
 // @namespace    local.at-sp.notification-monitor
-// @version      2.78.74
-// @description  Automates farm tasks, neighbor help, games, restaurant, ranch, mythical beast, and immortal realm actions.
+// @version      1.0.0
+// @description  Automates lower-realm farm tasks, neighbor help, games, restaurant, and ranch.
 // @match        https://at-sp.ssvhue.work/*
 // @updateURL    https://raw.githubusercontent.com/thanhnguyenduyy/lazy-warriors-farm-auto/refs/heads/main/script.meta.js
 // @downloadURL  https://raw.githubusercontent.com/thanhnguyenduyy/lazy-warriors-farm-auto/refs/heads/main/script.user.js
