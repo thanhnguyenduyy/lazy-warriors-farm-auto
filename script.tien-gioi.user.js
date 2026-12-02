@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Lazy Warriors Farm Auto - Tiên giới
 // @namespace    local.at-sp.notification-monitor
-// @version      1.0.0
+// @version      1.0.1
 // @description  Automates immortal realm tasks.
 // @match        https://at-sp.ssvhue.work/*
 // @updateURL    https://raw.githubusercontent.com/thanhnguyenduyy/lazy-warriors-farm-auto/refs/heads/main/script.tien-gioi.meta.js
@@ -578,76 +578,56 @@
         `[AT-SP] Tiên giới: bắt đầu lượt ${manual ? "Chạy ngay" : "tự động"}.`,
       );
       let immortalNav = findVisible("nav.xs-tabs[aria-label='Tiên giới']");
-      if (immortalNav) {
-        const returnButton = findVisibleMatching(
-          "button[aria-label='Về Hạ giới']",
-          isImmortalActionButtonAvailable,
+      if (!immortalNav) {
+        const homeTab = findVisibleMatching(
+          "button.tab[data-farm='home']",
+          () => true,
         );
-        if (!returnButton) {
-          console.warn("[AT-SP] Không tìm thấy nút Về Hạ giới trước khi kiểm tra.");
+        if (!homeTab) {
+          console.warn("[AT-SP] Không tìm thấy tab Vườn để vào Tiên giới.");
           return;
         }
-        returnButton.click();
-        const homeTabAvailable = await waitFor(
+        homeTab.click();
+
+        const homeIsActive = await waitFor(
           () =>
             findVisibleMatching(
               "button.tab[data-farm='home']",
-              () => true,
+              (tab) =>
+                tab.classList.contains("active") ||
+                tab.getAttribute("aria-selected") === "true",
+            ),
+          3_000,
+          generation,
+        );
+        if (!homeIsActive || !shouldContinue(generation)) return;
+
+        const enterImmortalButton = await waitFor(
+          () =>
+            findVisibleMatching(
+              "button.btn.fh-cta.fx-up",
+              (button) =>
+                isImmortalActionButtonAvailable(button) &&
+                button.textContent.replace(/\s+/g, " ").includes("Lên Tiên giới"),
             ),
           5_000,
           generation,
         );
-        if (!homeTabAvailable || !shouldContinue(generation)) return;
-      }
+        if (!enterImmortalButton || !shouldContinue(generation)) {
+          console.warn("[AT-SP] Không tìm thấy nút Lên Tiên giới trong Vườn.");
+          return;
+        }
 
-      const homeTab = findVisibleMatching(
-        "button.tab[data-farm='home']",
-        () => true,
-      );
-      if (!homeTab) {
-        console.warn("[AT-SP] Không tìm thấy tab Vườn để vào Tiên giới.");
-        return;
-      }
-      homeTab.click();
-
-      const homeIsActive = await waitFor(
-        () =>
-          findVisibleMatching(
-            "button.tab[data-farm='home']",
-            (tab) =>
-              tab.classList.contains("active") ||
-              tab.getAttribute("aria-selected") === "true",
-          ),
-        3_000,
-        generation,
-      );
-      if (!homeIsActive || !shouldContinue(generation)) return;
-
-      const enterImmortalButton = await waitFor(
-        () =>
-          findVisibleMatching(
-            "button.btn.fh-cta.fx-up",
-            (button) =>
-              isImmortalActionButtonAvailable(button) &&
-              button.textContent.replace(/\s+/g, " ").includes("Lên Tiên giới"),
-          ),
-        5_000,
-        generation,
-      );
-      if (!enterImmortalButton || !shouldContinue(generation)) {
-        console.warn("[AT-SP] Không tìm thấy nút Lên Tiên giới trong Vườn.");
-        return;
-      }
-
-      enterImmortalButton.click();
-      immortalNav = await waitFor(
-        () => findVisible("nav.xs-tabs[aria-label='Tiên giới']"),
-        5_000,
-        generation,
-      );
-      if (!immortalNav || !shouldContinue(generation)) {
-        console.warn("[AT-SP] Không mở được Tiên giới để kiểm tra lò đan.");
-        return;
+        enterImmortalButton.click();
+        immortalNav = await waitFor(
+          () => findVisible("nav.xs-tabs[aria-label='Tiên giới']"),
+          5_000,
+          generation,
+        );
+        if (!immortalNav || !shouldContinue(generation)) {
+          console.warn("[AT-SP] Không mở được Tiên giới để kiểm tra lò đan.");
+          return;
+        }
       }
 
       if (!shouldContinue(generation)) return;
@@ -751,16 +731,6 @@
       );
       await delay(ACTION_CLICK_DELAY_MS, generation);
     } finally {
-      const returnButton = findVisibleMatching(
-        "button[aria-label='Về Hạ giới']",
-        isImmortalActionButtonAvailable,
-      );
-      returnButton?.click();
-      if (returnButton) {
-        await new Promise((resolve) =>
-          window.setTimeout(resolve, ACTION_CLICK_DELAY_MS),
-        );
-      }
       isImmortalFurnaceCheckActive = false;
     }
   }
