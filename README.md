@@ -12,8 +12,8 @@ Bản userscript **tự động hóa** cho SSV Farm.
 ## Cài đặt
 
 1. Cài trình quản lý userscript (Tampermonkey/Userscripts).
-2. Cài [script.user.js](./script.user.js) để tự động Hạ Giới.
-3. Cài [script.tien-gioi.user.js](./script.tien-gioi.user.js) để tự động Tiên giới.
+2. Cài [script.user.js](https://raw.githubusercontent.com/thanhnguyenduyy/lazy-warriors-farm-auto/refs/heads/main/script.user.js) để tự động Hạ Giới.
+3. Cài [script.tien-gioi.user.js](https://raw.githubusercontent.com/thanhnguyenduyy/lazy-warriors-farm-auto/refs/heads/main/script.tien-gioi.user.js) để tự động Tiên giới.
 4. Mở `https://at-sp.ssvhue.work/` và tải lại trang. Dùng **⭐** để mở cài đặt Tiên giới hoặc **🌾** để mở cài đặt Hạ Giới.
 
 ## Ghi chú
