@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Lazy Warriors Farm Auto - Tiên giới
 // @namespace    local.at-sp.notification-monitor
-// @version      1.0.6
+// @version      1.0.8
 // @description  Automates immortal realm tasks.
 // @match        https://at-sp.ssvhue.work/*
 // @updateURL    https://raw.githubusercontent.com/thanhnguyenduyy/lazy-warriors-farm-auto/refs/heads/main/script.tien-gioi.meta.js
@@ -37,6 +37,13 @@
     "Lôi Trạch",
     "Long Uyên",
   ];
+  const IMMORTAL_COUNTER_ELEMENTS = {
+    Mộc: "Kim",
+    Thổ: "Mộc",
+    Thủy: "Thổ",
+    Hỏa: "Thủy",
+    Kim: "Hỏa",
+  };
   const NO_SELECTION_OPTION = "Không chọn";
   const IMMORTAL_ALCHEMY_OPTIONS = ["Tụ Khí Đan", NO_SELECTION_OPTION];
   const IMMORTAL_CAVE_CROP_STORAGE_KEY = "at-sp.immortal.cave-crop";
@@ -57,6 +64,7 @@
         { key: "immortalCollectCultivation", label: "Thu tu vi" },
         { key: "immortalCave", label: "Linh điền" },
         { key: "immortalAlchemy", label: "Luyện đan" },
+        { key: "immortalBoss", label: "Boss Tiên giới" },
       ],
     },
   ];
@@ -72,6 +80,11 @@
   let immortalRunGeneration = 0;
   let immortalFurnaceIntervalId = null;
   let isImmortalFurnaceCheckActive = false;
+  let lastImmortalNormalCheckAt = 0;
+  let immortalBossPageOpenedByAutomation = false;
+  let immortalBossAutoConfirmed = false;
+  const loggedImmortalBossStatuses = new Set();
+  let lastImmortalBossObservation = "";
   let selectedImmortalCaveCrop = readStoredOption(
     IMMORTAL_CAVE_CROP_STORAGE_KEY,
     IMMORTAL_CAVE_CROP_OPTIONS,
@@ -104,6 +117,16 @@
       console.warn(`[AT-SP] Không đọc được tùy chọn đã lưu (${key}).`, error);
       return defaultValue;
     }
+  }
+
+  function logImmortalBossStatus(message, level = "info") {
+    if (loggedImmortalBossStatuses.has(message)) return;
+    loggedImmortalBossStatuses.add(message);
+    console[level](`[AT-SP] Boss: ${message}`);
+  }
+
+  function resetImmortalBossStatusLog() {
+    loggedImmortalBossStatuses.clear();
   }
 
   function storeOption(key, value) {
@@ -220,7 +243,12 @@
     );
   }
 
-  async function activateImmortalTab(findTab, generation) {
+  async function activateImmortalTab(
+    findTab,
+    generation,
+    taskMode = "normal",
+  ) {
+    if (!shouldContinue(generation, taskMode)) return false;
     const tab = findTab();
     if (!tab) return false;
     if (isImmortalTabSelected(tab)) return true;
@@ -235,19 +263,41 @@
       },
       3_000,
       generation,
+      taskMode,
     );
-    return Boolean(activeTab) && shouldContinue(generation);
+    return Boolean(activeTab) && shouldContinue(generation, taskMode);
   }
 
-  function shouldContinue(generation) {
-    return generation === immortalRunGeneration && isImmortalRunning;
+  function isImmortalBossWindow() {
+    const now = new Date();
+    const minutes = now.getHours() * 60 + now.getMinutes();
+    return (
+      isFeatureEnabled("immortalBoss") &&
+      minutes >= 20 * 60 + 30 &&
+      minutes < 21 * 60
+    );
   }
 
-  function waitFor(getElement, timeoutMs = 3_000, generation) {
+  function shouldContinue(generation, taskMode = "normal") {
+    return (
+      generation === immortalRunGeneration &&
+      isImmortalRunning &&
+      (taskMode === "boss"
+        ? isImmortalBossWindow()
+        : !isImmortalBossWindow())
+    );
+  }
+
+  function waitFor(
+    getElement,
+    timeoutMs = 3_000,
+    generation,
+    taskMode = "normal",
+  ) {
     return new Promise((resolve) => {
       const deadline = Date.now() + timeoutMs;
       const poll = () => {
-        if (!shouldContinue(generation)) {
+        if (!shouldContinue(generation, taskMode)) {
           resolve(null);
           return;
         }
@@ -262,10 +312,10 @@
     });
   }
 
-  function delay(milliseconds, generation) {
+  function delay(milliseconds, generation, taskMode = "normal") {
     return new Promise((resolve) => {
       window.setTimeout(
-        () => resolve(shouldContinue(generation)),
+        () => resolve(shouldContinue(generation, taskMode)),
         milliseconds,
       );
     });
@@ -341,6 +391,7 @@
       return;
     }
 
+    if (!shouldContinue(generation)) return;
     collectButton.click();
     console.info("[AT-SP] Tiên giới: đã thu tu vi tĩnh tọa.");
     await delay(ACTION_CLICK_DELAY_MS, generation);
@@ -399,6 +450,7 @@
         isImmortalActionButtonAvailable(button),
     );
     if (collectAllButton) {
+      if (!shouldContinue(generation)) return;
       collectAllButton.click();
       console.info("[AT-SP] Động phủ: đã bấm Thu hết trong Linh điền.");
       await delay(ACTION_CLICK_DELAY_MS, generation);
@@ -414,6 +466,7 @@
         isImmortalActionButtonAvailable(button),
     );
     if (sowAllButton) {
+      if (!shouldContinue(generation)) return;
       sowAllButton.click();
       console.info("[AT-SP] Động phủ: đã mở danh sách gieo Linh điền.");
       const sowDialog = await waitFor(
@@ -471,6 +524,10 @@
         return;
       }
 
+      if (!shouldContinue(generation)) {
+        closeSowDialog();
+        return;
+      }
       sowCropButton.click();
       console.info(
         `[AT-SP] Động phủ: đã gieo ${selectedImmortalCaveCrop} trong Linh điền.`,
@@ -542,6 +599,7 @@
         button.textContent.replace(/\s+/g, " ").trim() === "Nhận đồ",
     );
     if (claimButton) {
+      if (!shouldContinue(generation)) return;
       claimButton.click();
       console.info("[AT-SP] Tiên giới: đã bấm Nhận đồ trong tab Săn.");
       await delay(ACTION_CLICK_DELAY_MS, generation);
@@ -578,6 +636,7 @@
       );
       return;
     }
+    if (!shouldContinue(generation)) return;
     goButton.click();
     console.info(
       `[AT-SP] Tiên giới: đã khởi hành đến ${selectedImmortalTreasureLocation}.`,
@@ -633,6 +692,7 @@
     if (!openFurnaceButton) {
       console.info("[AT-SP] Tiên giới: hiện không có nút Mở lò khả dụng.");
     } else {
+      if (!shouldContinue(generation)) return;
       openFurnaceButton.click();
       console.info("[AT-SP] Tiên giới: đã bấm Mở lò trong Chế tạo · Luyện đan.");
       await delay(ACTION_CLICK_DELAY_MS, generation);
@@ -666,6 +726,7 @@
       );
       return;
     }
+    if (!shouldContinue(generation)) return;
     brewButton.click();
     console.info(
       `[AT-SP] Tiên giới: đã bấm Luyện ${selectedImmortalAlchemyRecipe}.`,
@@ -673,19 +734,474 @@
     await delay(ACTION_CLICK_DELAY_MS, generation);
   }
 
+  function isImmortalBossAutoEnabled(button) {
+    return (
+      button.classList.contains("on") ||
+      button.getAttribute("aria-pressed") === "true"
+    );
+  }
+
+  function getImmortalElement(value) {
+    const text = String(value ?? "").toLowerCase();
+    if (text.includes("mộc") || text.includes("moc") || text.includes("wood")) {
+      return "Mộc";
+    }
+    if (text.includes("thổ") || text.includes("tho") || text.includes("earth")) {
+      return "Thổ";
+    }
+    if (
+      text.includes("thủy") ||
+      text.includes("thuy") ||
+      text.includes("water")
+    ) {
+      return "Thủy";
+    }
+    if (text.includes("hỏa") || text.includes("hoa") || text.includes("fire")) {
+      return "Hỏa";
+    }
+    if (text.includes("kim") || text.includes("metal")) return "Kim";
+    return null;
+  }
+
+  function getImmortalBossElement() {
+    const elementBox = findVisible("#dialog-body .xf-elbox");
+    if (!elementBox) return null;
+    return getImmortalElement(
+      `${elementBox.getAttribute("data-el")} ${elementBox.querySelector(".xf-elq")?.textContent}`,
+    );
+  }
+
+  function logImmortalBossObservation(page) {
+    const phase = page.getAttribute("data-phase") || "không rõ";
+    const name = page.querySelector(".xf-name")?.textContent.trim() || "Yêu Vương";
+    const element = getImmortalBossElement() || "chưa lộ";
+    const observation = `${phase}|${name}|${element}`;
+    if (observation === lastImmortalBossObservation) return;
+    lastImmortalBossObservation = observation;
+    console.info(
+      `[AT-SP] Boss: ${name} · trạng thái ${phase} · hệ ${element}.`,
+    );
+  }
+
+  function getImmortalGearElement(row) {
+    return getImmortalElement(row.querySelector(".xs-el")?.textContent);
+  }
+
+  function findImmortalBossWeaponSheet() {
+    return findVisible("#dialog-body .xf-sheet-box");
+  }
+
+  async function closeImmortalBossWeaponSheet(generation) {
+    const sheet = findImmortalBossWeaponSheet();
+    if (!sheet) return true;
+    const closeButton = Array.from(
+      sheet.querySelectorAll(".xf-sheet-head button"),
+    ).find(
+      (button) =>
+        button.textContent.trim() === "Đóng" && !button.disabled,
+    );
+    if (!closeButton) {
+      logImmortalBossStatus("không tìm thấy nút đóng bảng vũ khí.", "warn");
+      return false;
+    }
+    if (!shouldContinue(generation, "boss")) return false;
+    closeButton.click();
+    const sheetClosed = await waitFor(
+      () => (findImmortalBossWeaponSheet() ? null : true),
+      3_000,
+      generation,
+      "boss",
+    );
+    return Boolean(sheetClosed) && shouldContinue(generation, "boss");
+  }
+
+  async function ensureImmortalBossCounterWeapon(generation) {
+    const bossElement = getImmortalBossElement();
+    if (!bossElement) {
+      return closeImmortalBossWeaponSheet(generation);
+    }
+    const counterElement = IMMORTAL_COUNTER_ELEMENTS[bossElement];
+    if (!counterElement) {
+      return closeImmortalBossWeaponSheet(generation);
+    }
+
+    const findWeaponButton = () =>
+      findVisible("#dialog-body button.xf-arm");
+    const weaponButton = findWeaponButton();
+    if (!weaponButton) {
+      logImmortalBossStatus("không tìm thấy nút đổi vũ khí.", "warn");
+      return true;
+    }
+    if (
+      getImmortalElement(weaponButton.getAttribute("aria-label")) ===
+      counterElement
+    ) {
+      const sheetClosed = await closeImmortalBossWeaponSheet(generation);
+      if (sheetClosed) {
+        logImmortalBossStatus(
+          `đang dùng vũ khí hệ ${counterElement} để khắc ${bossElement}.`,
+        );
+      }
+      return sheetClosed;
+    }
+
+    let weaponSheet = findImmortalBossWeaponSheet();
+    if (!weaponSheet) {
+      if (!shouldContinue(generation, "boss")) return false;
+      logImmortalBossStatus(
+        `Boss hệ ${bossElement}; cần vũ khí hệ ${counterElement}.`,
+      );
+      weaponButton.click();
+      weaponSheet = await waitFor(
+        findImmortalBossWeaponSheet,
+        3_000,
+        generation,
+        "boss",
+      );
+    }
+    if (!shouldContinue(generation, "boss")) return false;
+    if (!weaponSheet) {
+      logImmortalBossStatus("không mở được bảng đổi vũ khí.", "warn");
+      return true;
+    }
+
+    const gearRows = Array.from(
+      weaponSheet.querySelectorAll(".xf-sheet-list .xs-row"),
+    );
+    const counterGear = gearRows.find(
+      (row) => getImmortalGearElement(row) === counterElement,
+    );
+    if (!counterGear) {
+      const sheetClosed = await closeImmortalBossWeaponSheet(generation);
+      logImmortalBossStatus(
+        `không có vũ khí hệ ${counterElement} để khắc ${bossElement}.`,
+        "warn",
+      );
+      return sheetClosed;
+    }
+
+    if (!counterGear.classList.contains("worn")) {
+      const equipButton = Array.from(
+        counterGear.querySelectorAll(".xs-row-acts button"),
+      ).find(
+        (button) =>
+          button.textContent.trim() === "Cầm" &&
+          isImmortalActionButtonAvailable(button),
+      );
+      if (!equipButton) {
+        const sheetClosed = await closeImmortalBossWeaponSheet(generation);
+        logImmortalBossStatus(
+          `không thể cầm vũ khí hệ ${counterElement}.`,
+          "warn",
+        );
+        return sheetClosed;
+      }
+      if (!shouldContinue(generation, "boss")) return false;
+      equipButton.click();
+      const counterWeaponEquipped = await waitFor(
+        () => {
+          const currentWeaponButton = findWeaponButton();
+          if (
+            getImmortalElement(
+              currentWeaponButton?.getAttribute("aria-label"),
+            ) === counterElement
+          ) {
+            return currentWeaponButton;
+          }
+          const currentSheet = findImmortalBossWeaponSheet();
+          return currentSheet
+            ? Array.from(
+                currentSheet.querySelectorAll(".xf-sheet-list .xs-row"),
+              ).find(
+                (row) =>
+                  getImmortalGearElement(row) === counterElement &&
+                  row.classList.contains("worn"),
+              )
+            : null;
+        },
+        3_000,
+        generation,
+        "boss",
+      );
+      if (!counterWeaponEquipped || !shouldContinue(generation, "boss")) {
+        const sheetClosed = await closeImmortalBossWeaponSheet(generation);
+        logImmortalBossStatus(
+          `chưa xác nhận được vũ khí hệ ${counterElement}.`,
+          "warn",
+        );
+        return sheetClosed;
+      }
+    }
+
+    const sheetClosed = await closeImmortalBossWeaponSheet(generation);
+    if (!sheetClosed) return false;
+    logImmortalBossStatus(
+      `đang dùng vũ khí hệ ${counterElement} để khắc ${bossElement}.`,
+    );
+    return true;
+  }
+
+  function findImmortalBossPage() {
+    return findVisibleMatching("#dialog-body .xf-page", () => true);
+  }
+
+  async function closeBossBlockingDialog(generation) {
+    const blockingDialog = findVisibleMatching("#dialog-form", (form) => {
+      const title = form.querySelector("#dialog-title")?.textContent.trim();
+      return title === "Thông báo" || title === "Gieo hết ô trống";
+    });
+    if (!blockingDialog) return true;
+
+    const closeButton = findVisibleMatching(
+      "#dialog-form .dialog-actions button",
+      (button) =>
+        button.closest("#dialog-form") === blockingDialog &&
+        button.textContent.trim() === "Đóng" &&
+        isImmortalActionButtonAvailable(button),
+    );
+    if (!closeButton) {
+      logImmortalBossStatus("không thể đóng hộp thoại đang chặn.", "warn");
+      return false;
+    }
+    closeButton.click();
+    const dialogClosed = await waitFor(
+      () => (findVisible("#dialog-form") ? null : true),
+      3_000,
+      generation,
+      "boss",
+    );
+    return Boolean(dialogClosed) && shouldContinue(generation, "boss");
+  }
+
+  async function ensureImmortalRealmOpen(generation, taskMode = "normal") {
+    if (findVisible("nav.xs-tabs[aria-label='Tiên giới']")) return true;
+    const reportFailure = (message) => {
+      if (taskMode === "boss") {
+        logImmortalBossStatus(message, "warn");
+      } else {
+        console.warn(`[AT-SP] ${message}`);
+      }
+    };
+    const homeTab = findVisibleMatching(
+      "button.tab[data-farm='home']",
+      () => true,
+    );
+    if (!homeTab) {
+      reportFailure("không tìm thấy tab Vườn để vào Tiên giới.");
+      return false;
+    }
+    if (!shouldContinue(generation, taskMode)) return false;
+    if (taskMode === "boss") {
+      logImmortalBossStatus("đang vào Tiên giới.");
+    }
+    homeTab.click();
+
+    const homeIsActive = await waitFor(
+      () =>
+        findVisibleMatching(
+          "button.tab[data-farm='home']",
+          (tab) =>
+            tab.classList.contains("active") ||
+            tab.getAttribute("aria-selected") === "true",
+        ),
+      3_000,
+      generation,
+      taskMode,
+    );
+    if (!homeIsActive || !shouldContinue(generation, taskMode)) return false;
+
+    const enterImmortalButton = await waitFor(
+      () =>
+        findVisibleMatching(
+          "button.btn.fh-cta.fx-up",
+          (button) =>
+            isImmortalActionButtonAvailable(button) &&
+            button.textContent.replace(/\s+/g, " ").includes("Lên Tiên giới"),
+        ),
+      5_000,
+      generation,
+      taskMode,
+    );
+    if (!enterImmortalButton || !shouldContinue(generation, taskMode)) {
+      reportFailure("không tìm thấy nút Lên Tiên giới trong Vườn.");
+      return false;
+    }
+
+    enterImmortalButton.click();
+    const immortalNav = await waitFor(
+      () => findVisible("nav.xs-tabs[aria-label='Tiên giới']"),
+      5_000,
+      generation,
+      taskMode,
+    );
+    if (!immortalNav || !shouldContinue(generation, taskMode)) {
+      reportFailure("không mở được Tiên giới.");
+      return false;
+    }
+    if (taskMode === "boss") logImmortalBossStatus("đã vào Tiên giới.");
+    return true;
+  }
+
+  async function checkImmortalBoss(generation) {
+    const findBossPage = () => findImmortalBossPage();
+    if (!findBossPage()) {
+      if (!(await closeBossBlockingDialog(generation))) return;
+      if (!(await ensureImmortalRealmOpen(generation, "boss"))) return;
+      const findTrialTab = () => findImmortalMainTab("Thử thách");
+      if (!(await activateImmortalTab(findTrialTab, generation, "boss"))) {
+        if (shouldContinue(generation, "boss")) {
+          logImmortalBossStatus("không mở được tab Thử thách.", "warn");
+        }
+        return;
+      }
+
+      const findBossTab = () => findImmortalSegmentTab("Boss Tiên Giới");
+      if (!(await activateImmortalTab(findBossTab, generation, "boss"))) {
+        if (shouldContinue(generation, "boss")) {
+          logImmortalBossStatus("không mở được mục Boss Tiên Giới.", "warn");
+        }
+        return;
+      }
+      logImmortalBossStatus("đã chọn Thử thách → Boss Tiên Giới.");
+
+      const viewMatchButton = findVisibleMatching(
+        "button.xb",
+        (button) =>
+          button.textContent.trim() === "Xem trận" &&
+          isImmortalActionButtonAvailable(button),
+      );
+      if (!viewMatchButton) {
+        logImmortalBossStatus("chưa có nút Xem trận khả dụng.");
+        return;
+      }
+      if (!shouldContinue(generation, "boss")) return;
+      viewMatchButton.click();
+      immortalBossPageOpenedByAutomation = true;
+      immortalBossAutoConfirmed = false;
+      logImmortalBossStatus("đã bấm Xem trận.");
+
+      const bossPage = await waitFor(
+        findBossPage,
+        5_000,
+        generation,
+        "boss",
+      );
+      if (!bossPage || !shouldContinue(generation, "boss")) {
+        logImmortalBossStatus("không mở được trang trận.", "warn");
+        return;
+      }
+      logImmortalBossStatus("đã mở trang trận.");
+      immortalBossPageOpenedByAutomation = true;
+      immortalBossAutoConfirmed = false;
+    } else {
+      immortalBossPageOpenedByAutomation = true;
+    }
+
+    const bossPage = findBossPage();
+    if (bossPage) logImmortalBossObservation(bossPage);
+    if (!(await ensureImmortalBossCounterWeapon(generation))) return;
+    if (!shouldContinue(generation, "boss")) return;
+
+    const findAutoButton = () =>
+      findVisibleMatching("#dialog-body button.xf-autohit", () => true);
+    const autoButton = await waitFor(
+      findAutoButton,
+      3_000,
+      generation,
+      "boss",
+    );
+    if (!autoButton || !shouldContinue(generation, "boss")) {
+      logImmortalBossStatus("chưa tìm thấy nút AUTO.");
+      return;
+    }
+    if (isImmortalBossAutoEnabled(autoButton)) {
+      if (!immortalBossAutoConfirmed) {
+        logImmortalBossStatus("AUTO đang bật.");
+        immortalBossAutoConfirmed = true;
+      }
+      return;
+    }
+
+    immortalBossAutoConfirmed = false;
+    loggedImmortalBossStatuses.delete("đã bật AUTO.");
+    if (!shouldContinue(generation, "boss")) return;
+    logImmortalBossStatus("AUTO đang tắt; bật lại.");
+    autoButton.click();
+    const autoEnabled = await waitFor(
+      () => {
+        const currentButton = findAutoButton();
+        return currentButton && isImmortalBossAutoEnabled(currentButton)
+          ? currentButton
+          : null;
+      },
+      3_000,
+      generation,
+      "boss",
+    );
+    if (!autoEnabled || !shouldContinue(generation, "boss")) {
+      logImmortalBossStatus("không bật được AUTO.", "warn");
+      return;
+    }
+    logImmortalBossStatus("đã bật AUTO.");
+    immortalBossAutoConfirmed = true;
+  }
+
+  async function closeImmortalBossPage(generation) {
+    if (!immortalBossPageOpenedByAutomation) return true;
+    if (!findImmortalBossPage()) {
+      immortalBossPageOpenedByAutomation = false;
+      immortalBossAutoConfirmed = false;
+      resetImmortalBossStatusLog();
+      lastImmortalBossObservation = "";
+      return true;
+    }
+
+    const closeButton = findVisibleMatching(
+      "#dialog-body button.xf-close",
+      (button) => button.getAttribute("aria-label") === "Đóng trang trận",
+    );
+    if (!closeButton) {
+      logImmortalBossStatus("không tìm thấy nút đóng trang trận.", "warn");
+      return false;
+    }
+    if (!shouldContinue(generation)) return false;
+    closeButton.click();
+    const pageClosed = await waitFor(
+      () => (findImmortalBossPage() ? null : true),
+      3_000,
+      generation,
+    );
+    if (!pageClosed || !shouldContinue(generation)) {
+      logImmortalBossStatus("không đóng được trang trận sau 21:00.", "warn");
+      return false;
+    }
+    immortalBossPageOpenedByAutomation = false;
+    immortalBossAutoConfirmed = false;
+    logImmortalBossStatus("đã đóng trang trận; tiếp tục tác vụ khác.");
+    resetImmortalBossStatusLog();
+    lastImmortalBossObservation = "";
+    return true;
+  }
+
   async function checkImmortalFurnaceNotifications(generation) {
-    const hasEnabledImmortalTask =
+    const bossMode = isImmortalBossWindow();
+    if (!bossMode && findImmortalBossPage()) {
+      immortalBossPageOpenedByAutomation = true;
+    }
+    const hasEnabledRegularTask =
       isFeatureEnabled("immortalTreasure") ||
       isFeatureEnabled("immortalCollectCultivation") ||
       isFeatureEnabled("immortalCave") ||
       (isFeatureEnabled("immortalAlchemy") &&
         selectedImmortalAlchemyRecipe !== NO_SELECTION_OPTION);
+    const hasEnabledImmortalTask =
+      hasEnabledRegularTask || bossMode || immortalBossPageOpenedByAutomation;
     if (
       !isImmortalRunning ||
       generation !== immortalRunGeneration ||
       !hasEnabledImmortalTask ||
       isImmortalFurnaceCheckActive ||
-      getVisibleDialog()
+      (!bossMode && getVisibleDialog() && !immortalBossPageOpenedByAutomation)
     ) {
       return;
     }
@@ -693,61 +1209,21 @@
     isImmortalFurnaceCheckActive = true;
 
     try {
-      console.info("[AT-SP] Tiên giới: bắt đầu lượt tự động.");
-      let immortalNav = findVisible("nav.xs-tabs[aria-label='Tiên giới']");
-      if (!immortalNav) {
-        const homeTab = findVisibleMatching(
-          "button.tab[data-farm='home']",
-          () => true,
-        );
-        if (!homeTab) {
-          console.warn("[AT-SP] Không tìm thấy tab Vườn để vào Tiên giới.");
-          return;
+      if (bossMode) {
+        try {
+          await checkImmortalBoss(generation);
+        } catch (error) {
+          console.error("[AT-SP] Lỗi khi tự động đánh Boss Tiên giới.", error);
         }
-        homeTab.click();
-
-        const homeIsActive = await waitFor(
-          () =>
-            findVisibleMatching(
-              "button.tab[data-farm='home']",
-              (tab) =>
-                tab.classList.contains("active") ||
-                tab.getAttribute("aria-selected") === "true",
-            ),
-          3_000,
-          generation,
-        );
-        if (!homeIsActive || !shouldContinue(generation)) return;
-
-        const enterImmortalButton = await waitFor(
-          () =>
-            findVisibleMatching(
-              "button.btn.fh-cta.fx-up",
-              (button) =>
-                isImmortalActionButtonAvailable(button) &&
-                button.textContent.replace(/\s+/g, " ").includes("Lên Tiên giới"),
-            ),
-          5_000,
-          generation,
-        );
-        if (!enterImmortalButton || !shouldContinue(generation)) {
-          console.warn("[AT-SP] Không tìm thấy nút Lên Tiên giới trong Vườn.");
-          return;
-        }
-
-        enterImmortalButton.click();
-        immortalNav = await waitFor(
-          () => findVisible("nav.xs-tabs[aria-label='Tiên giới']"),
-          5_000,
-          generation,
-        );
-        if (!immortalNav || !shouldContinue(generation)) {
-          console.warn("[AT-SP] Không mở được Tiên giới để kiểm tra lò đan.");
-          return;
-        }
+        return;
       }
 
+      if (!(await closeImmortalBossPage(generation))) return;
       if (!shouldContinue(generation)) return;
+      if (!hasEnabledRegularTask) return;
+
+      console.info("[AT-SP] Tiên giới: bắt đầu lượt tự động.");
+      if (!(await ensureImmortalRealmOpen(generation))) return;
       try {
         await collectImmortalCultivation(generation);
       } catch (error) {
@@ -1393,7 +1869,7 @@
       key: "trial",
       label: "Thử thách",
       icon: "nav-x-trial.webp",
-      featureKeys: [],
+      featureKeys: ["immortalBoss"],
     },
     {
       key: "sect",
@@ -1818,8 +2294,8 @@
     immortalControl.setAttribute("aria-pressed", String(isImmortalRunning));
     immortalControl.style.background = isImmortalRunning ? "#b42318" : "#157347";
     immortalControl.title = isImmortalRunning
-      ? "Tiên giới đang kiểm tra theo các tùy chọn đã bật; bấm để dừng riêng Tiên giới."
-      : `Bấm để bật lịch Tiên giới: các mục đang bật được kiểm tra mỗi ${selectedImmortalCheckInterval}.`;
+      ? "Tiên giới đang tự động; 20:30–21:00 chỉ xử lý Boss nếu công tắc Boss đang bật."
+      : `Bấm để bật lịch Tiên giới: tác vụ thường mỗi ${selectedImmortalCheckInterval}; Boss lúc 20:30–21:00 theo giờ máy.`;
   }
 
   function scheduleImmortalFurnaceChecks(generation) {
@@ -1828,9 +2304,63 @@
       immortalFurnaceIntervalId = null;
     }
     if (!isImmortalRunning) return;
+
+    lastImmortalNormalCheckAt = Date.now();
+    let wasBossWindowActive = false;
+    const schedulerIntervalMs = Math.min(1_000, immortalCheckIntervalMs);
     immortalFurnaceIntervalId = window.setInterval(
-      () => void checkImmortalFurnaceNotifications(generation),
-      immortalCheckIntervalMs,
+      () => {
+        if (
+          !isImmortalRunning ||
+          generation !== immortalRunGeneration
+        ) {
+          return;
+        }
+        if (isImmortalBossWindow()) {
+          if (!wasBossWindowActive) {
+            resetImmortalBossStatusLog();
+            lastImmortalBossObservation = "";
+            logImmortalBossStatus(
+              "bắt đầu khung giờ 20:30–21:00; tạm dừng tác vụ khác.",
+            );
+          }
+          wasBossWindowActive = true;
+          if (!isImmortalFurnaceCheckActive) {
+            void checkImmortalFurnaceNotifications(generation);
+          }
+          return;
+        }
+
+        if (
+          wasBossWindowActive ||
+          immortalBossPageOpenedByAutomation ||
+          findImmortalBossPage()
+        ) {
+          if (isImmortalFurnaceCheckActive) return;
+          if (wasBossWindowActive) {
+            resetImmortalBossStatusLog();
+            lastImmortalBossObservation = "";
+            logImmortalBossStatus(
+              "hết khung giờ; tiếp tục các tác vụ thường.",
+            );
+          }
+          wasBossWindowActive = false;
+          lastImmortalNormalCheckAt = Date.now();
+          void checkImmortalFurnaceNotifications(generation);
+          return;
+        }
+
+        const now = Date.now();
+        if (
+          isImmortalFurnaceCheckActive ||
+          now - lastImmortalNormalCheckAt < immortalCheckIntervalMs
+        ) {
+          return;
+        }
+        lastImmortalNormalCheckAt = now;
+        void checkImmortalFurnaceNotifications(generation);
+      },
+      schedulerIntervalMs,
     );
   }
 
@@ -1852,7 +2382,7 @@
     scheduleImmortalFurnaceChecks(immortalRunGeneration);
     updateImmortalControl();
     console.info(
-      `[AT-SP] Đã bật tự động Tiên giới; kiểm tra mỗi ${selectedImmortalCheckInterval}.`,
+      `[AT-SP] Đã bật tự động Tiên giới; tác vụ thường kiểm tra mỗi ${selectedImmortalCheckInterval}, Boss chạy 20:30–21:00.`,
     );
   });
 

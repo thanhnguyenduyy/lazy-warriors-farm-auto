@@ -26,5 +26,6 @@ Bản userscript **tự động hóa** cho SSV Farm.
 - Tiên giới có tùy chọn bật/tắt riêng cho **Thu tu vi**.
 - Mỗi vòng chạy kiểm tra theo thứ tự **Nhân vật → Động phủ/Linh điền → Chế tạo/Luyện đan → Săn/Tầm bảo**.
 - Tab **Săn** có một công tắc **Tầm bảo**: tự nhận đồ rồi đi đến địa điểm đã chọn (mặc định **Linh Sơn**). Nút Tiên giới có class `.ghost` sẽ được bỏ qua; **Mở lò** được kiểm tra trong **Chế tạo → Luyện đan**.
+- Tab **Thử thách** có công tắc **Boss Tiên giới** (mặc định bật): khi tự động Tiên giới đang chạy, từ **20:30 đến 21:00** theo giờ máy script chỉ xử lý Boss, chọn vũ khí khắc hệ khi hệ Boss được tiết lộ và bảo đảm **AUTO** đang bật; sau **21:00** đóng trang trận và tiếp tục các tác vụ khác đang bật. Các bước và trạng thái Boss được ghi log trong console, có chống lặp để tránh spam.
 - Động phủ có công tắc riêng và chọn cây Linh điền (mặc định **Linh Thảo**); tự động thu hết khi khả dụng rồi mở **Gieo hết** và gieo cây đã chọn.
 - `@updateURL`/`@downloadURL` trỏ tới repo `thanhnguyenduyy/lazy-warriors-farm-auto`. Khi phát hành, hãy đồng bộ `@version` trong từng cặp file `.meta.js` và `.user.js`.
