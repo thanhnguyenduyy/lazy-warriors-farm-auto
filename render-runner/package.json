@@ -1,0 +1,13 @@
+{
+  "name": "lazy-warriors-farm-runner",
+  "private": true,
+  "version": "1.0.0",
+  "description": "Chạy userscript Lazy Warriors Farm Auto 24/7 trên Render bằng Chromium headless.",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "dependencies": {
+    "playwright": "1.65.2"
+  }
+}

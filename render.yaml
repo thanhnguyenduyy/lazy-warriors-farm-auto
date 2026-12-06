@@ -1,0 +1,25 @@
+services:
+  - type: web
+    name: lazy-warriors-farm-runner
+    runtime: docker
+    plan: free
+    region: singapore
+    dockerfilePath: ./render-runner/Dockerfile
+    dockerContext: .
+    healthCheckPath: /healthz
+    autoDeploy: true
+    envVars:
+      - key: GAME_USERNAME
+        sync: false
+      - key: GAME_PASSWORD
+        sync: false
+      - key: PANEL_PASSWORD
+        sync: false
+      - key: AT_SP_SETTINGS
+        sync: false
+      - key: START_LOWER
+        value: "false"
+      - key: START_IMMORTAL
+        value: "true"
+      - key: RELOAD_HOURS
+        value: "12"

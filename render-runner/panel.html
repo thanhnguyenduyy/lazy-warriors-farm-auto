@@ -1,0 +1,84 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Farm Runner</title>
+<style>
+  body { font-family: system-ui, sans-serif; margin: 0; background: #111; color: #eee; }
+  header { display: flex; flex-wrap: wrap; gap: 6px; padding: 8px; background: #1d1d1d; position: sticky; top: 0; }
+  button, input { font: inherit; padding: 6px 10px; border-radius: 6px; border: 1px solid #444; background: #2a2a2a; color: #eee; }
+  button:hover { background: #3a3a3a; }
+  #screen { display: block; max-width: 100%; cursor: crosshair; margin: 8px auto; border: 1px solid #333; }
+  #logs { white-space: pre-wrap; font: 12px/1.4 ui-monospace, monospace; padding: 8px; max-height: 40vh; overflow: auto; background: #0b0b0b; }
+  #status { align-self: center; font-size: 13px; color: #9c9; }
+  textarea { width: 100%; height: 120px; background: #0b0b0b; color: #eee; }
+</style>
+</head>
+<body>
+<header>
+  <span id="status">…</span>
+  <button id="reload">Tải lại trang</button>
+  <button id="autostart"></button>
+  <button id="up">▲ Cuộn</button>
+  <button id="down">▼ Cuộn</button>
+  <input id="text" placeholder="Gõ chữ vào ô đang chọn">
+  <button id="type">Gõ</button>
+  <button id="enter">Enter</button>
+  <button id="esc">Esc</button>
+  <button id="export">Xuất cài đặt</button>
+</header>
+<img id="screen" alt="Màn hình game (bấm vào để click)">
+<textarea id="settings" hidden readonly></textarea>
+<div id="logs"></div>
+<script>
+  const $ = (id) => document.getElementById(id);
+  const post = (path, body = {}) =>
+    fetch(path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+  let autoStart = true;
+
+  function refreshScreen() {
+    const img = new Image();
+    img.onload = () => { $("screen").src = img.src; setTimeout(refreshScreen, 2500); };
+    img.onerror = () => setTimeout(refreshScreen, 5000);
+    img.src = "/screenshot.jpg?t=" + Date.now();
+  }
+
+  async function refreshStatus() {
+    try {
+      const data = await (await fetch("/status")).json();
+      autoStart = data.autoStart;
+      $("status").textContent = data.running ? "● Đang chạy" : "○ Đang khởi động";
+      $("autostart").textContent = "Tự bật lại: " + (autoStart ? "BẬT" : "TẮT");
+      const box = $("logs");
+      const atBottom = box.scrollTop + box.clientHeight >= box.scrollHeight - 20;
+      box.textContent = data.logs.join("\n");
+      if (atBottom) box.scrollTop = box.scrollHeight;
+    } catch (_e) {}
+    setTimeout(refreshStatus, 4000);
+  }
+
+  $("screen").addEventListener("click", async (event) => {
+    const img = event.currentTarget;
+    const scale = img.naturalWidth / img.clientWidth;
+    await post("/click", { x: event.offsetX * scale, y: event.offsetY * scale });
+  });
+  $("reload").onclick = () => post("/reload");
+  $("autostart").onclick = () => post("/autostart", { value: !autoStart });
+  $("up").onclick = () => post("/scroll", { dy: -400 });
+  $("down").onclick = () => post("/scroll", { dy: 400 });
+  $("type").onclick = async () => { await post("/type", { text: $("text").value }); $("text").value = ""; };
+  $("enter").onclick = () => post("/key", { key: "Enter" });
+  $("esc").onclick = () => post("/key", { key: "Escape" });
+  $("export").onclick = async () => {
+    const text = await (await fetch("/settings")).text();
+    $("settings").hidden = false;
+    $("settings").value = text;
+    $("settings").select();
+  };
+
+  refreshScreen();
+  refreshStatus();
+</script>
+</body>
+</html>
