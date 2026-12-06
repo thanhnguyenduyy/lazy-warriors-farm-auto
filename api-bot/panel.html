@@ -2,225 +2,279 @@
 <html lang="vi">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Bot Tiên giới</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#12131a">
+<title>Farm Bot</title>
 <style>
-  :root { --bg:#12131a; --card:#1c1e28; --line:#2c2f3d; --text:#e9e9f0; --muted:#9a9cb0; --ok:#3fb27f; --warn:#e0a030; --bad:#e05252; --acc:#7c6cff; }
-  * { box-sizing: border-box; }
+  :root { --bg:#12131a; --card:#1c1e28; --line:#2c2f3d; --text:#ecebf3; --muted:#9a9cb0; --ok:#3fb27f; --acc:#7c6cff; }
+  * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
   body { margin:0; font:15px/1.45 system-ui,-apple-system,sans-serif; background:var(--bg); color:var(--text); }
-  main { max-width:760px; margin:0 auto; padding:12px; display:grid; gap:12px; }
-  .card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:12px 14px; }
-  h1 { font-size:18px; margin:0; display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
-  h2 { font-size:14px; margin:0 0 8px; color:var(--muted); font-weight:600; text-transform:uppercase; letter-spacing:.04em; }
-  .pill { font-size:12px; padding:2px 8px; border-radius:99px; background:var(--line); }
-  .pill.ok { background:#1d4733; color:#8ff0bf; } .pill.warn { background:#4a3a12; color:#ffd27a; } .pill.bad { background:#4a1d1d; color:#ff9b9b; }
-  .grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); gap:8px; }
-  .stat { background:#15161f; border-radius:8px; padding:8px 10px; }
-  .stat small { color:var(--muted); display:block; font-size:12px; }
-  .stat b { font-size:15px; }
-  .row { display:flex; gap:8px; flex-wrap:wrap; align-items:center; }
-  button { font:inherit; padding:8px 12px; border-radius:8px; border:1px solid var(--line); background:#262938; color:var(--text); cursor:pointer; }
-  button:active { transform:translateY(1px); }
+  header { position:sticky; top:0; z-index:5; background:#12131af2; backdrop-filter:blur(8px); border-bottom:1px solid var(--line); padding:10px 12px 0; }
+  .top { display:flex; align-items:center; gap:8px; }
+  .top h1 { font-size:17px; margin:0; flex:1; }
+  .pill { font-size:12px; padding:3px 9px; border-radius:99px; background:var(--line); white-space:nowrap; }
+  .ok { background:#1d4733; color:#8ff0bf; } .warn { background:#4a3a12; color:#ffd27a; } .bad { background:#4a1d1d; color:#ff9b9b; }
+  .bar { display:flex; gap:6px; margin-top:8px; }
+  .bar button { flex:1; }
+  nav { display:flex; margin-top:10px; }
+  nav button { flex:1; background:none; border:0; border-bottom:2px solid transparent; border-radius:0; padding:8px 2px; color:var(--muted); font-size:13.5px; white-space:nowrap; }
+  nav button.on { color:var(--text); border-color:var(--acc); }
+  main { max-width:680px; margin:0 auto; padding:12px; }
+  section { display:none; gap:10px; } section.on { display:grid; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:10px 12px; }
+  .grid { display:grid; grid-template-columns:1fr 1fr; gap:6px; }
+  .stat { background:#15161f; border-radius:8px; padding:6px 9px; min-width:0; }
+  .stat small { color:var(--muted); display:block; font-size:11.5px; }
+  .stat b { font-size:14px; font-weight:600; overflow-wrap:anywhere; }
+  .stat b small { display:inline; }
+  button { font:inherit; padding:9px 12px; border-radius:9px; border:1px solid var(--line); background:#262938; color:var(--text); cursor:pointer; }
   button.primary { background:var(--acc); border-color:var(--acc); }
-  button.danger { background:#5a2323; border-color:#7a2e2e; }
-  label.sw { display:flex; align-items:center; justify-content:space-between; gap:10px; padding:8px 0; border-bottom:1px solid var(--line); }
-  label.sw:last-child { border-bottom:0; }
-  input[type=checkbox] { width:42px; height:24px; appearance:none; background:var(--line); border-radius:99px; position:relative; cursor:pointer; flex:none; }
-  input[type=checkbox]::after { content:""; position:absolute; top:3px; left:3px; width:18px; height:18px; border-radius:50%; background:#fff; transition:.15s; }
+  button:disabled { opacity:.5; }
+  .sw { display:flex; align-items:center; justify-content:space-between; gap:10px; padding:7px 0; border-bottom:1px solid var(--line); }
+  .sw:last-child { border-bottom:0; }
+  .sw.main { font-weight:600; font-size:16px; padding-top:2px; }
+  input[type=checkbox] { width:44px; height:26px; appearance:none; background:var(--line); border-radius:99px; position:relative; cursor:pointer; flex:none; margin:0; }
+  input[type=checkbox]::after { content:""; position:absolute; top:3px; left:3px; width:20px; height:20px; border-radius:50%; background:#fff; transition:.15s; }
   input[type=checkbox]:checked { background:var(--ok); }
   input[type=checkbox]:checked::after { left:21px; }
-  select { font:inherit; padding:7px; border-radius:8px; background:#15161f; color:var(--text); border:1px solid var(--line); min-width:150px; }
-  #logs { font:12px/1.5 ui-monospace,Menlo,monospace; white-space:pre-wrap; max-height:45vh; overflow:auto; background:#0d0e13; border-radius:8px; padding:8px; }
-  #toast { position:fixed; left:50%; bottom:16px; transform:translateX(-50%); background:#000c; padding:8px 14px; border-radius:8px; display:none; }
+  details > summary { cursor:pointer; color:var(--muted); font-weight:600; list-style:none; padding:2px 0; }
+  details > summary::-webkit-details-marker { display:none; }
+  details > summary::before { content:"▸ "; } details[open] > summary::before { content:"▾ "; }
+  .row { display:flex; align-items:center; justify-content:space-between; gap:8px; padding:5px 0; }
+  select { font:inherit; padding:7px; border-radius:8px; background:#15161f; color:var(--text); border:1px solid var(--line); max-width:62%; }
+  .btns { display:grid; grid-template-columns:1fr 1fr; gap:6px; margin-top:8px; }
+  .chips { display:flex; gap:6px; flex-wrap:wrap; margin-bottom:8px; }
+  .chips button { padding:5px 10px; font-size:13px; } .chips button.on { background:var(--acc); border-color:var(--acc); }
+  #logs { font:12px/1.5 ui-monospace,Menlo,monospace; white-space:pre-wrap; max-height:70vh; overflow:auto; background:#0d0e13; border-radius:8px; padding:8px; }
+  .guide h3 { margin:14px 0 4px; font-size:15px; } .guide h3:first-child { margin-top:0; }
+  .guide li { color:#cfd0dc; margin:3px 0; } .guide ul { padding-left:18px; margin:4px 0; }
+  .muted { color:var(--muted); font-size:13px; margin:4px 0; }
+  #toast { position:fixed; left:50%; bottom:calc(16px + env(safe-area-inset-bottom)); transform:translateX(-50%); background:#000d; padding:9px 14px; border-radius:9px; display:none; max-width:90vw; }
 </style>
 </head>
 <body>
+<header>
+  <div class="top">
+    <h1>🌾 Farm Bot</h1>
+    <span id="mode" class="pill">…</span>
+    <span id="state" class="pill">…</span>
+  </div>
+  <div class="bar">
+    <button id="pause">…</button>
+    <button class="primary" id="run">↻ Chạy ngay</button>
+  </div>
+  <nav>
+    <button data-tab="xian">☯ Tiên giới</button>
+    <button data-tab="lower">🌾 Hạ Giới</button>
+    <button data-tab="log">📜 Nhật ký</button>
+    <button data-tab="help">❓ Hướng dẫn</button>
+  </nav>
+</header>
+
 <main>
-  <div class="card">
-    <h1>☯ Bot Tiên giới <span id="mode" class="pill">…</span> <span id="state" class="pill">…</span></h1>
-    <div class="row" style="margin-top:10px">
-      <button id="pause"></button>
-      <button id="dry"></button>
-      <button class="primary" id="run">Chạy vòng ngay</button>
+  <!-- TIÊN GIỚI -->
+  <section id="tab-xian">
+    <div class="card">
+      <label class="sw main">Tự động Tiên giới <input type="checkbox" id="xianOn"></label>
+      <div class="grid" id="xStats" style="margin-top:8px"></div>
     </div>
-  </div>
-
-  <div class="card">
-    <h2>Trạng thái</h2>
-    <div class="grid" id="stats"></div>
-  </div>
-
-  <div class="card">
-    <h2>Boss</h2>
-    <div class="grid" id="boss"></div>
-  </div>
-
-  <div class="card">
-    <h2>Tiên giới</h2>
-    <label class="sw"><b>Tự động Tiên giới</b> <input type="checkbox" id="xianOn"></label>
-    <label class="sw">Thu tu vi <input type="checkbox" data-task="collect"></label>
-    <label class="sw">Linh điền (thu + gieo) <input type="checkbox" data-task="field"></label>
-    <label class="sw">Lò đan (mở lò + luyện) <input type="checkbox" data-task="furnace"></label>
-    <label class="sw">Tầm bảo <input type="checkbox" data-task="trek"></label>
-    <label class="sw">Boss 20:30 (tự chọn vũ khí khắc hệ) <input type="checkbox" data-task="boss"></label>
-  </div>
-
-  <div class="card">
-    <h2>Lựa chọn</h2>
-    <div class="row" style="justify-content:space-between"><span>Cây gieo</span><select data-choice="herb"></select></div>
-    <div class="row" style="justify-content:space-between;margin-top:8px"><span>Đan luyện</span><select data-choice="pill"></select></div>
-    <div class="row" style="justify-content:space-between;margin-top:8px"><span>Nơi tầm bảo</span><select data-choice="place"></select></div>
-  </div>
-
-  <div class="card">
-    <h2>Hạ Giới (nông trại)</h2>
-    <label class="sw"><b>Tự động Hạ Giới</b> <input type="checkbox" id="lowerOn"></label>
-    <div class="grid" id="lowerStats" style="margin:8px 0"></div>
-    <div id="lowerTasks"></div>
-    <details style="margin-top:10px"><summary>Cây / con / nơi đi</summary>
-      <div id="lowerChoices" style="display:grid;gap:8px;margin-top:8px"></div>
-    </details>
-    <details style="margin-top:10px"><summary>Xưởng: chọn món từng máy</summary>
-      <div id="lowerMachines" style="display:grid;gap:8px;margin-top:8px"></div>
-    </details>
-  </div>
-
-  <div class="card">
-    <h2>Bấm tay (làm thật ngay)</h2>
-    <div class="row">
-      <button data-act="collect">Thu tu vi</button>
-      <button data-act="harvest">Thu hết Linh điền</button>
-      <button data-act="plant">Gieo hết</button>
-      <button data-act="take">Mở lò</button>
-      <button data-act="brew">Luyện đan</button>
-      <button data-act="trekTake">Nhận tầm bảo</button>
-      <button data-act="trek">Đi tầm bảo</button>
-      <button data-act="break" class="danger">Đột phá</button>
+    <div class="card"><div class="grid" id="bossStats"></div></div>
+    <div class="card"><details><summary>Việc tự làm</summary><div id="xTasks"></div></details></div>
+    <div class="card"><details><summary>Tùy chọn</summary><div id="xChoices"></div></details></div>
+    <div class="card">
+      <details><summary>Bấm tay</summary>
+        <div class="btns">
+          <button data-act="collect">Thu tu vi</button>
+          <button data-act="harvest">Thu Linh điền</button>
+          <button data-act="plant">Gieo hết</button>
+          <button data-act="take">Mở lò</button>
+          <button data-act="brew">Luyện đan</button>
+          <button data-act="trekTake">Nhận tầm bảo</button>
+          <button data-act="trek">Đi tầm bảo</button>
+          <button data-act="break">Đột phá</button>
+        </div>
+      </details>
     </div>
-  </div>
+  </section>
 
-  <div class="card">
-    <h2>Nhật ký</h2>
-    <div id="logs"></div>
-  </div>
+  <!-- HẠ GIỚI -->
+  <section id="tab-lower">
+    <div class="card">
+      <label class="sw main">Tự động Hạ Giới <input type="checkbox" id="lowerOn"></label>
+      <div class="grid" id="lStats" style="margin-top:8px"></div>
+    </div>
+    <div class="card"><details><summary>Việc tự làm</summary><div id="lTasks"></div></details></div>
+    <div class="card"><details><summary>Cây · con · nơi đi</summary><div id="lChoices"></div></details></div>
+    <div class="card"><details><summary>Xưởng (món từng máy)</summary><div id="lMachines"></div></details></div>
+  </section>
+
+  <!-- NHẬT KÝ -->
+  <section id="tab-log">
+    <div class="card">
+      <div class="chips" id="filters">
+        <button data-f="" class="on">Tất cả</button>
+        <button data-f="LÀM">✓ Đã làm</button>
+        <button data-f="LỖI">⚠ Lỗi</button>
+        <button data-f="BOSS">Boss</button>
+        <button data-f="HẠ GIỚI">Hạ Giới</button>
+      </div>
+      <div id="logs"></div>
+    </div>
+  </section>
+
+  <!-- HƯỚNG DẪN -->
+  <section id="tab-help">
+    <div class="card guide">
+      <h3>⚙ Bot chạy thế nào</h3>
+      <ul>
+        <li>Chạy trên máy chủ <b>24/7</b> — tắt máy tính, tắt điện thoại vẫn chạy.</li>
+        <li><b>Mỗi phút</b> kiểm tra 1 lượt: cái nào xong thì thu, chỗ nào trống thì làm tiếp.</li>
+        <li><b>Boss 20:30</b>: tự đổi vũ khí khắc hệ, đánh tới 21:00 (tạm ngưng việc khác).</li>
+        <li>Thiếu xu / nguyên liệu thì bỏ qua, không tự mua.</li>
+      </ul>
+
+      <h3>📱 Dùng hằng ngày</h3>
+      <ul>
+        <li>Thấy <span class="pill ok">LÀM THẬT</span> <span class="pill ok">Đang chạy</span> là ổn, không cần làm gì.</li>
+        <li><b>⏸ Tạm dừng</b> khi muốn tự chơi tay → xong bấm <b>▶ Chạy tiếp</b>.</li>
+        <li>Công tắc lớn đầu tab: bật/tắt cả Tiên giới hoặc Hạ Giới.</li>
+        <li><b>Việc tự làm</b>: bật/tắt từng việc. <b>Tùy chọn</b>: đổi cây, đan, nơi đi.</li>
+        <li><b>Tự động</b> = giữ loại đang trồng nhiều nhất (xưởng: món kho ít nhất).</li>
+      </ul>
+
+      <h3>📜 Đọc nhật ký</h3>
+      <ul>
+        <li><b>[LÀM]</b> đã làm · <b>[LỖI]</b> có vấn đề · <b>[DỰ ĐỊNH]</b> chỉ đọc, chưa làm thật.</li>
+      </ul>
+
+      <h3>⚠ Lưu ý</h3>
+      <ul>
+        <li>Đừng chạy Tampermonkey cùng lúc.</li>
+        <li>Máy chủ khởi động lại → cài đặt về mặc định.</li>
+        <li>Không làm: Hàng xóm, Trò chơi. Mặc định tắt: ấp thần thú, xưởng Trang sức/Rèn/Mộc/Đền rồng/Đan phòng.</li>
+        <li>Chế độ thử: <button id="dry" style="padding:4px 10px;font-size:13px">…</button></li>
+      </ul>
+    </div>
+  </section>
 </main>
 <div id="toast"></div>
+
 <script>
-  const $ = (s, r = document) => r.querySelector(s);
-  const $$ = (s, r = document) => [...r.querySelectorAll(s)];
-  let S = null;
+  const $ = (s) => document.querySelector(s);
+  const $$ = (s) => [...document.querySelectorAll(s)];
+  const esc = (v) => String(v ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
   const post = (url, body) => fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body || {}) }).then((r) => r.json());
   const toast = (t) => { const e = $("#toast"); e.textContent = t; e.style.display = "block"; clearTimeout(e._t); e._t = setTimeout(() => (e.style.display = "none"), 2500); };
-  const hm = (t, now) => !t ? "–" : t <= now ? "XONG" : new Date(t).toLocaleTimeString("vi-VN", { hour: "2-digit", minute: "2-digit" });
+  const hm = (t, now) => !t ? "–" : now && t <= now ? "XONG" : new Date(t).toLocaleTimeString("vi-VN", { hour: "2-digit", minute: "2-digit" });
   const stat = (label, value) => `<div class="stat"><small>${label}</small><b>${value}</b></div>`;
-  const esc = (v) => String(v).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+  const sw = (label, attr, on) => `<label class="sw">${esc(label)} <input type="checkbox" ${attr} ${on ? "checked" : ""}></label>`;
+  const row = (label, html) => `<div class="row"><span>${label}</span>${html}</div>`;
+  const opt = (list, value, extra = []) => [...extra, ...list].map((o) => `<option value="${esc(o.id)}" ${o.locked ? "disabled" : ""} ${o.id === value ? "selected" : ""}>${esc(o.name)}${o.locked ? " 🔒" : ""}</option>`).join("");
+  const AUTO = { id: "auto", name: "Tự động" }, OFF = { id: "off", name: "Tắt" };
+  const EL = { kim: "Kim", moc: "Mộc", thuy: "Thủy", hoa: "Hỏa", tho: "Thổ" };
+  const XTASKS = { collect: "Thu tu vi", field: "Linh điền (thu + gieo)", furnace: "Lò đan (mở + luyện)", trek: "Tầm bảo", boss: "Boss 20:30" };
+  let S = null, built = {}, filter = "";
+
+  function showTab(t) {
+    for (const b of $$("nav button")) b.classList.toggle("on", b.dataset.tab === t);
+    for (const s of $$("section")) s.classList.toggle("on", s.id === "tab-" + t);
+    localStorage.tab = t;
+  }
+  for (const b of $$("nav button")) b.onclick = () => showTab(b.dataset.tab);
+  showTab(localStorage.tab || "xian");
+
+  // Chỉ vẽ lại ô chọn / công tắc khi cài đặt đổi (không làm mất thao tác đang dở)
+  function once(id, key, html) {
+    if (built[id] === key) return;
+    built[id] = key;
+    $(id).innerHTML = html;
+  }
 
   function render() {
-    const { settings: st, status: s, choices: ch, logs } = S;
+    const st = S.settings, s = S.status, ch = S.choices || {};
     $("#mode").textContent = st.dryRun ? "CHỈ ĐỌC" : "LÀM THẬT";
     $("#mode").className = "pill " + (st.dryRun ? "warn" : "ok");
     $("#state").textContent = st.paused ? "Tạm dừng" : "Đang chạy";
     $("#state").className = "pill " + (st.paused ? "bad" : "ok");
     $("#pause").textContent = st.paused ? "▶ Chạy tiếp" : "⏸ Tạm dừng";
-    $("#dry").textContent = st.dryRun ? "Chuyển sang LÀM THẬT" : "Chuyển sang CHỈ ĐỌC";
+    $("#dry").textContent = st.dryRun ? "Đang CHỈ ĐỌC → bật LÀM THẬT" : "Đang LÀM THẬT → chuyển CHỈ ĐỌC";
+    $("#xianOn").checked = !!st.xianEnabled;
+    $("#lowerOn").checked = !!st.lower.enabled;
 
+    // ---- Tiên giới ----
     const x = s.xian;
-    $("#stats").innerHTML = x ? [
-      stat("Tu vi", `${x.xp.toLocaleString("vi")} / ${x.need.toLocaleString("vi")}`),
-      stat("Tu vi chờ thu", `~${x.pending}`),
+    $("#xStats").innerHTML = x ? [
+      stat("Tu vi", `${x.xp.toLocaleString("vi")}/${x.need.toLocaleString("vi")} <small>+${x.pending}</small>`),
       stat("Linh thạch", x.stones),
-      stat("Linh điền", `${x.fieldUsed}/${x.fieldTotal} ô · chín ${hm(x.fieldReadyAt, x.now)}`),
-      stat("Lò đan", x.furnace ? `${esc(x.furnace.name)} · ${hm(x.furnace.readyAt, x.now)}` : "Đang nghỉ"),
+      stat("Linh điền", `${x.fieldUsed}/${x.fieldTotal} · ${hm(x.fieldReadyAt, x.now)}`),
+      stat("Lò đan", x.furnace ? `${esc(x.furnace.name)} · ${hm(x.furnace.readyAt, x.now)}` : "Nghỉ"),
       stat("Tầm bảo", x.trek ? `${esc(x.trek.name)} · ${hm(x.trek.readyAt, x.now)}` : "Chưa đi"),
       stat("Vũ khí", esc(x.weapon)),
-      stat("Cập nhật", new Date(s.updatedAt).toLocaleTimeString("vi-VN")),
-    ].join("") : "Đang tải…";
-
+    ].join("") : stat("Trạng thái", "Đang tải…");
     const b = s.boss;
-    const phase = { soon: "Chưa tới giờ", live: "ĐANG ĐÁNH", won: "Đã hạ", fled: "Đã rút lui" };
-    $("#boss").innerHTML = b ? [
-      stat("Trạng thái", phase[b.phase] || b.phase),
-      stat("Giờ", `${hm(b.from, 0)} – ${hm(b.to, 0)}`),
-      stat("Máu Boss", `${(b.hp || 0).toLocaleString("vi")} / ${(b.max || 0).toLocaleString("vi")}`),
-      stat("Hệ", b.el ? ({ kim: "Kim", moc: "Mộc", thuy: "Thủy", hoa: "Hỏa", tho: "Thổ" }[b.el] || esc(b.el)) : "Bí mật"),
-      stat("Bạn", `${(b.mine?.d || 0).toLocaleString("vi")} sát thương · hạng ${b.mine?.rank ?? "–"}`),
-    ].join("") : "Đang tải…";
+    const phase = { soon: "Chưa tới giờ", live: "⚔ ĐANG ĐÁNH", won: "Đã hạ", fled: "Đã rút lui" };
+    $("#bossStats").innerHTML = b ? [
+      stat("Boss", `${phase[b.phase] || b.phase} · ${hm(b.from)}–${hm(b.to)}`),
+      stat("Hệ", b.el ? EL[b.el] || esc(b.el) : "Bí mật"),
+      stat("Máu Boss", `${(b.hp || 0).toLocaleString("vi")}/${(b.max || 0).toLocaleString("vi")}`),
+      stat("Bạn", `${(b.mine?.d || 0).toLocaleString("vi")} · hạng ${b.mine?.rank ?? "–"}`),
+    ].join("") : stat("Boss", "Đang tải…");
+    once("#xTasks", JSON.stringify(st.tasks), Object.entries(XTASKS).map(([k, l]) => sw(l, `data-xtask="${k}"`, st.tasks[k])).join(""));
+    if (ch.herbs) once("#xChoices", JSON.stringify([st.herb, st.pill, st.place]), [
+      row("Cây Linh điền", `<select data-x="herb">${opt(ch.herbs, st.herb)}</select>`),
+      row("Đan luyện", `<select data-x="pill">${opt(ch.pills, st.pill)}</select>`),
+      row("Nơi tầm bảo", `<select data-x="place">${opt(ch.places, st.place)}</select>`),
+    ].join(""));
 
-    for (const box of $$("[data-task]")) box.checked = !!st.tasks[box.dataset.task];
-    for (const sel of $$("[data-choice]")) {
-      const key = sel.dataset.choice;
-      const list = ch[key + "s"] || [];
-      if (sel.options.length !== list.length) {
-        sel.innerHTML = list.map((o) => `<option value="${o.id}" ${o.locked ? "disabled" : ""}>${esc(o.name)}${o.locked ? " 🔒" : ""}</option>`).join("");
-      }
-      if (document.activeElement !== sel) sel.value = st[key];
+    // ---- Hạ Giới ----
+    const L = st.lower, lo = s.lower, lc = ch.lower || {};
+    $("#lStats").innerHTML = lo ? [
+      stat("Cấp · Xu", `${lo.level} · ${lo.coins.toLocaleString("vi")}`),
+      stat("Ruộng", lo.field), stat("Chuồng", lo.animals), stat("Xưởng", lo.machines),
+      stat("Khám phá", esc(lo.trips || "–")), stat("Giếng", lo.well),
+    ].join("") : stat("Trạng thái", "Chưa chạy lượt nào");
+    once("#lTasks", JSON.stringify(L.tasks), Object.entries(S.lowerTasks).map(([k, l]) => sw(l, `data-ltask="${k}"`, L.tasks[k])).join(""));
+    if (lc.crops) {
+      const tk = lc.trayKinds || {};
+      once("#lChoices", JSON.stringify([L.crop, L.flower, L.fish, L.trayKinds, L.places]), [
+        row("Ruộng", `<select data-l="crop">${opt(lc.crops, L.crop, [AUTO])}</select>`),
+        row("Hoa", `<select data-l="flower">${opt(lc.flowers, L.flower, [AUTO])}</select>`),
+        row("Ao", `<select data-l="fish">${opt(lc.fish, L.fish, [AUTO])}</select>`),
+        row("Vườn thuốc", `<select data-tk="herb">${opt(tk.herb || [], L.trayKinds.herb, [AUTO, OFF])}</select>`),
+        row("Rừng", `<select data-tk="forest">${opt(tk.forest || [], L.trayKinds.forest, [AUTO, OFF])}</select>`),
+        row("Nhà nấm", `<select data-tk="shroom">${opt(tk.shroom || [], L.trayKinds.shroom, [AUTO, OFF])}</select>`),
+        row("Ấp thần thú", `<select data-tk="legend">${opt(tk.legend || [], L.trayKinds.legend, [{ id: "off", name: "Không ấp" }])}</select>`),
+        ...[0, 1, 2].map((i) => row(`Khám phá ${i + 1}`, `<select data-place="${i}">${opt(lc.places, L.places[i] ?? "", [{ id: "", name: "—" }])}</select>`)),
+      ].join(""));
+      once("#lMachines", JSON.stringify(lc.machines.map((m) => m.value)),
+        `<p class="muted">Tự động = món đủ nguyên liệu mà kho đang ít nhất.</p>` +
+        lc.machines.map((m) => row(esc(m.name), `<select data-machine="${m.kind}">${opt(m.recipes, m.value, [AUTO, OFF])}</select>`)).join(""));
     }
 
+    // ---- Nhật ký ----
     const box = $("#logs");
     const atBottom = box.scrollTop + box.clientHeight >= box.scrollHeight - 30;
-    box.textContent = logs.join("\n");
+    box.textContent = S.logs.filter((l) => !filter || l.includes(filter)).join("\n") || "(trống)";
     if (atBottom) box.scrollTop = box.scrollHeight;
   }
 
-
-  const opt = (list, value, extra = []) => [...extra, ...list].map((o) => `<option value="${o.id}" ${o.locked ? "disabled" : ""} ${o.id === value ? "selected" : ""}>${esc(o.name)}${o.locked ? " 🔒" : ""}</option>`).join("");
-  const AUTO = { id: "auto", name: "Tự động (giữ loại đang có)" };
-  const OFF = { id: "off", name: "Tắt" };
-  let lowerBuilt = "";
-  function renderLower() {
-    const L = S.settings.lower, ch = S.choices.lower || {}, sum = S.status.lower;
-    $("#lowerOn").checked = !!L.enabled;
-    $("#xianOn").checked = !!S.settings.xianEnabled;
-    $("#lowerStats").innerHTML = sum ? [
-      stat("Cấp · Xu", `${sum.level} · ${sum.coins.toLocaleString("vi")}`),
-      stat("Ruộng", sum.field), stat("Chuồng", sum.animals), stat("Xưởng", sum.machines),
-      stat("Khám phá", esc(sum.trips || "–")), stat("Giếng nước", sum.well),
-    ].join("") : stat("Trạng thái", "Chưa chạy vòng nào");
-    const key = JSON.stringify([L, Object.keys(ch)]);
-    if (key === lowerBuilt || document.activeElement?.closest?.("#lowerChoices,#lowerMachines")) return;
-    lowerBuilt = key;
-    $("#lowerTasks").innerHTML = Object.entries(S.lowerTasks).map(([k, label]) => `<label class="sw">${esc(label)} <input type="checkbox" data-ltask="${k}" ${L.tasks[k] ? "checked" : ""}></label>`).join("");
-    if (!ch.crops) return;
-    const row = (label, html) => `<div class="row" style="justify-content:space-between"><span>${label}</span>${html}</div>`;
-    const tk = ch.trayKinds || {};
-    $("#lowerChoices").innerHTML = [
-      row("Cây ruộng", `<select data-l="crop">${opt(ch.crops, L.crop, [AUTO])}</select>`),
-      row("Hoa", `<select data-l="flower">${opt(ch.flowers, L.flower, [AUTO])}</select>`),
-      row("Cá thả ao", `<select data-l="fish">${opt(ch.fish, L.fish, [AUTO])}</select>`),
-      row("Vườn thuốc", `<select data-tk="herb">${opt(tk.herb || [], L.trayKinds.herb, [AUTO, OFF])}</select>`),
-      row("Rừng trồng", `<select data-tk="forest">${opt(tk.forest || [], L.trayKinds.forest, [AUTO, OFF])}</select>`),
-      row("Nhà nấm", `<select data-tk="shroom">${opt(tk.shroom || [], L.trayKinds.shroom, [AUTO, OFF])}</select>`),
-      row("Ấp thần thú mới", `<select data-tk="legend">${opt(tk.legend || [], L.trayKinds.legend, [{ id: "off", name: "Không ấp (tốn đá quý)" }])}</select>`),
-      ...[0, 1, 2].map((i) => row(`Khám phá ${i + 1}`, `<select data-place="${i}">${opt(ch.places, L.places[i] ?? "", [{ id: "", name: "— không —" }])}</select>`)),
-    ].join("");
-    $("#lowerMachines").innerHTML = (ch.machines || []).map((m) => row(esc(m.name), `<select data-machine="${m.kind}">${opt(m.recipes, m.value, [{ id: "auto", name: "Tự động (món ít nhất)" }, OFF])}</select>`)).join("");
-  }
-  document.addEventListener("change", (e) => {
-    const t = e.target;
-    if (t.id === "lowerOn") return save({ lower: { enabled: t.checked } });
-    if (t.id === "xianOn") return save({ xianEnabled: t.checked });
-    if (t.dataset.ltask) return save({ lower: { tasks: { [t.dataset.ltask]: t.checked } } });
-    if (t.dataset.l) return save({ lower: { [t.dataset.l]: t.value } });
-    if (t.dataset.tk) return save({ lower: { trayKinds: { [t.dataset.tk]: t.value } } });
-    if (t.dataset.machine) return save({ lower: { machines: { [t.dataset.machine]: t.value } } });
-    if (t.dataset.place !== undefined) {
-      const places = [0, 1, 2].map((i) => document.querySelector(`[data-place="${i}"]`).value).filter(Boolean);
-      return save({ lower: { places } });
-    }
-  });
   async function refresh() {
-    try { S = await (await fetch("/status")).json(); render(); renderLower(); } catch (_e) { console.error(_e); }
+    try { S = await (await fetch("/status")).json(); render(); } catch (e) { console.error(e); }
   }
-  async function save(body) { await post("/settings", body); await refresh(); }
+  async function save(body) { await post("/settings", body); built = {}; await refresh(); toast("✓ Đã lưu"); }
 
   $("#pause").onclick = () => save({ paused: !S.settings.paused });
   $("#dry").onclick = () => {
     if (S.settings.dryRun && !confirm("Bật LÀM THẬT? Bot sẽ thao tác thật trong game.")) return;
     save({ dryRun: !S.settings.dryRun });
   };
-  $("#run").onclick = async () => { await post("/run"); toast("Đã yêu cầu chạy vòng mới"); setTimeout(refresh, 3000); };
-  for (const box of $$("[data-task]")) box.onchange = () => save({ tasks: { [box.dataset.task]: box.checked } });
-  for (const sel of $$("[data-choice]")) sel.onchange = () => save({ [sel.dataset.choice]: sel.value });
+  $("#run").onclick = async () => { await post("/run"); toast("Đang chạy 1 lượt…"); setTimeout(refresh, 4000); };
+  for (const f of $$("#filters button")) f.onclick = () => {
+    filter = f.dataset.f;
+    for (const g of $$("#filters button")) g.classList.toggle("on", g === f);
+    render();
+    $("#logs").scrollTop = $("#logs").scrollHeight;
+  };
   for (const btn of $$("[data-act]")) btn.onclick = async () => {
     if (btn.dataset.act === "break" && !confirm("Đột phá ngay?")) return;
     btn.disabled = true;
@@ -229,6 +283,21 @@
     toast((r.ok ? "✓ " : "✗ ") + r.msg);
     setTimeout(refresh, 1500);
   };
+  document.addEventListener("change", (e) => {
+    const t = e.target, d = t.dataset;
+    if (t.id === "xianOn") return save({ xianEnabled: t.checked });
+    if (t.id === "lowerOn") return save({ lower: { enabled: t.checked } });
+    if (d.xtask) return save({ tasks: { [d.xtask]: t.checked } });
+    if (d.x) return save({ [d.x]: t.value });
+    if (d.ltask) return save({ lower: { tasks: { [d.ltask]: t.checked } } });
+    if (d.l) return save({ lower: { [d.l]: t.value } });
+    if (d.tk) return save({ lower: { trayKinds: { [d.tk]: t.value } } });
+    if (d.machine) return save({ lower: { machines: { [d.machine]: t.value } } });
+    if (d.place !== undefined) {
+      const places = [0, 1, 2].map((i) => document.querySelector(`[data-place="${i}"]`).value).filter(Boolean);
+      return save({ lower: { places } });
+    }
+  });
 
   refresh();
   setInterval(refresh, 5000);
