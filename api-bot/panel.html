@@ -1,0 +1,177 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bot Tiên giới</title>
+<style>
+  :root { --bg:#12131a; --card:#1c1e28; --line:#2c2f3d; --text:#e9e9f0; --muted:#9a9cb0; --ok:#3fb27f; --warn:#e0a030; --bad:#e05252; --acc:#7c6cff; }
+  * { box-sizing: border-box; }
+  body { margin:0; font:15px/1.45 system-ui,-apple-system,sans-serif; background:var(--bg); color:var(--text); }
+  main { max-width:760px; margin:0 auto; padding:12px; display:grid; gap:12px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:12px 14px; }
+  h1 { font-size:18px; margin:0; display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
+  h2 { font-size:14px; margin:0 0 8px; color:var(--muted); font-weight:600; text-transform:uppercase; letter-spacing:.04em; }
+  .pill { font-size:12px; padding:2px 8px; border-radius:99px; background:var(--line); }
+  .pill.ok { background:#1d4733; color:#8ff0bf; } .pill.warn { background:#4a3a12; color:#ffd27a; } .pill.bad { background:#4a1d1d; color:#ff9b9b; }
+  .grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); gap:8px; }
+  .stat { background:#15161f; border-radius:8px; padding:8px 10px; }
+  .stat small { color:var(--muted); display:block; font-size:12px; }
+  .stat b { font-size:15px; }
+  .row { display:flex; gap:8px; flex-wrap:wrap; align-items:center; }
+  button { font:inherit; padding:8px 12px; border-radius:8px; border:1px solid var(--line); background:#262938; color:var(--text); cursor:pointer; }
+  button:active { transform:translateY(1px); }
+  button.primary { background:var(--acc); border-color:var(--acc); }
+  button.danger { background:#5a2323; border-color:#7a2e2e; }
+  label.sw { display:flex; align-items:center; justify-content:space-between; gap:10px; padding:8px 0; border-bottom:1px solid var(--line); }
+  label.sw:last-child { border-bottom:0; }
+  input[type=checkbox] { width:42px; height:24px; appearance:none; background:var(--line); border-radius:99px; position:relative; cursor:pointer; flex:none; }
+  input[type=checkbox]::after { content:""; position:absolute; top:3px; left:3px; width:18px; height:18px; border-radius:50%; background:#fff; transition:.15s; }
+  input[type=checkbox]:checked { background:var(--ok); }
+  input[type=checkbox]:checked::after { left:21px; }
+  select { font:inherit; padding:7px; border-radius:8px; background:#15161f; color:var(--text); border:1px solid var(--line); min-width:150px; }
+  #logs { font:12px/1.5 ui-monospace,Menlo,monospace; white-space:pre-wrap; max-height:45vh; overflow:auto; background:#0d0e13; border-radius:8px; padding:8px; }
+  #toast { position:fixed; left:50%; bottom:16px; transform:translateX(-50%); background:#000c; padding:8px 14px; border-radius:8px; display:none; }
+</style>
+</head>
+<body>
+<main>
+  <div class="card">
+    <h1>☯ Bot Tiên giới <span id="mode" class="pill">…</span> <span id="state" class="pill">…</span></h1>
+    <div class="row" style="margin-top:10px">
+      <button id="pause"></button>
+      <button id="dry"></button>
+      <button class="primary" id="run">Chạy vòng ngay</button>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>Trạng thái</h2>
+    <div class="grid" id="stats"></div>
+  </div>
+
+  <div class="card">
+    <h2>Boss</h2>
+    <div class="grid" id="boss"></div>
+  </div>
+
+  <div class="card">
+    <h2>Tự động</h2>
+    <label class="sw">Thu tu vi <input type="checkbox" data-task="collect"></label>
+    <label class="sw">Linh điền (thu + gieo) <input type="checkbox" data-task="field"></label>
+    <label class="sw">Lò đan (mở lò + luyện) <input type="checkbox" data-task="furnace"></label>
+    <label class="sw">Tầm bảo <input type="checkbox" data-task="trek"></label>
+    <label class="sw">Boss 20:30 (tự chọn vũ khí khắc hệ) <input type="checkbox" data-task="boss"></label>
+  </div>
+
+  <div class="card">
+    <h2>Lựa chọn</h2>
+    <div class="row" style="justify-content:space-between"><span>Cây gieo</span><select data-choice="herb"></select></div>
+    <div class="row" style="justify-content:space-between;margin-top:8px"><span>Đan luyện</span><select data-choice="pill"></select></div>
+    <div class="row" style="justify-content:space-between;margin-top:8px"><span>Nơi tầm bảo</span><select data-choice="place"></select></div>
+  </div>
+
+  <div class="card">
+    <h2>Bấm tay (làm thật ngay)</h2>
+    <div class="row">
+      <button data-act="collect">Thu tu vi</button>
+      <button data-act="harvest">Thu hết Linh điền</button>
+      <button data-act="plant">Gieo hết</button>
+      <button data-act="take">Mở lò</button>
+      <button data-act="brew">Luyện đan</button>
+      <button data-act="trekTake">Nhận tầm bảo</button>
+      <button data-act="trek">Đi tầm bảo</button>
+      <button data-act="break" class="danger">Đột phá</button>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>Nhật ký</h2>
+    <div id="logs"></div>
+  </div>
+</main>
+<div id="toast"></div>
+<script>
+  const $ = (s, r = document) => r.querySelector(s);
+  const $$ = (s, r = document) => [...r.querySelectorAll(s)];
+  let S = null;
+  const post = (url, body) => fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body || {}) }).then((r) => r.json());
+  const toast = (t) => { const e = $("#toast"); e.textContent = t; e.style.display = "block"; clearTimeout(e._t); e._t = setTimeout(() => (e.style.display = "none"), 2500); };
+  const hm = (t, now) => !t ? "–" : t <= now ? "XONG" : new Date(t).toLocaleTimeString("vi-VN", { hour: "2-digit", minute: "2-digit" });
+  const stat = (label, value) => `<div class="stat"><small>${label}</small><b>${value}</b></div>`;
+  const esc = (v) => String(v).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+
+  function render() {
+    const { settings: st, status: s, choices: ch, logs } = S;
+    $("#mode").textContent = st.dryRun ? "CHỈ ĐỌC" : "LÀM THẬT";
+    $("#mode").className = "pill " + (st.dryRun ? "warn" : "ok");
+    $("#state").textContent = st.paused ? "Tạm dừng" : "Đang chạy";
+    $("#state").className = "pill " + (st.paused ? "bad" : "ok");
+    $("#pause").textContent = st.paused ? "▶ Chạy tiếp" : "⏸ Tạm dừng";
+    $("#dry").textContent = st.dryRun ? "Chuyển sang LÀM THẬT" : "Chuyển sang CHỈ ĐỌC";
+
+    const x = s.xian;
+    $("#stats").innerHTML = x ? [
+      stat("Tu vi", `${x.xp.toLocaleString("vi")} / ${x.need.toLocaleString("vi")}`),
+      stat("Tu vi chờ thu", `~${x.pending}`),
+      stat("Linh thạch", x.stones),
+      stat("Linh điền", `${x.fieldUsed}/${x.fieldTotal} ô · chín ${hm(x.fieldReadyAt, x.now)}`),
+      stat("Lò đan", x.furnace ? `${esc(x.furnace.name)} · ${hm(x.furnace.readyAt, x.now)}` : "Đang nghỉ"),
+      stat("Tầm bảo", x.trek ? `${esc(x.trek.name)} · ${hm(x.trek.readyAt, x.now)}` : "Chưa đi"),
+      stat("Vũ khí", esc(x.weapon)),
+      stat("Cập nhật", new Date(s.updatedAt).toLocaleTimeString("vi-VN")),
+    ].join("") : "Đang tải…";
+
+    const b = s.boss;
+    const phase = { soon: "Chưa tới giờ", live: "ĐANG ĐÁNH", won: "Đã hạ", fled: "Đã rút lui" };
+    $("#boss").innerHTML = b ? [
+      stat("Trạng thái", phase[b.phase] || b.phase),
+      stat("Giờ", `${hm(b.from, 0)} – ${hm(b.to, 0)}`),
+      stat("Máu Boss", `${(b.hp || 0).toLocaleString("vi")} / ${(b.max || 0).toLocaleString("vi")}`),
+      stat("Hệ", b.el ? ({ kim: "Kim", moc: "Mộc", thuy: "Thủy", hoa: "Hỏa", tho: "Thổ" }[b.el] || esc(b.el)) : "Bí mật"),
+      stat("Bạn", `${(b.mine?.d || 0).toLocaleString("vi")} sát thương · hạng ${b.mine?.rank ?? "–"}`),
+    ].join("") : "Đang tải…";
+
+    for (const box of $$("[data-task]")) box.checked = !!st.tasks[box.dataset.task];
+    for (const sel of $$("[data-choice]")) {
+      const key = sel.dataset.choice;
+      const list = ch[key + "s"] || [];
+      if (sel.options.length !== list.length) {
+        sel.innerHTML = list.map((o) => `<option value="${o.id}" ${o.locked ? "disabled" : ""}>${esc(o.name)}${o.locked ? " 🔒" : ""}</option>`).join("");
+      }
+      if (document.activeElement !== sel) sel.value = st[key];
+    }
+
+    const box = $("#logs");
+    const atBottom = box.scrollTop + box.clientHeight >= box.scrollHeight - 30;
+    box.textContent = logs.join("\n");
+    if (atBottom) box.scrollTop = box.scrollHeight;
+  }
+
+  async function refresh() {
+    try { S = await (await fetch("/status")).json(); render(); } catch (_e) {}
+  }
+  async function save(body) { await post("/settings", body); await refresh(); }
+
+  $("#pause").onclick = () => save({ paused: !S.settings.paused });
+  $("#dry").onclick = () => {
+    if (S.settings.dryRun && !confirm("Bật LÀM THẬT? Bot sẽ thao tác thật trong game.")) return;
+    save({ dryRun: !S.settings.dryRun });
+  };
+  $("#run").onclick = async () => { await post("/run"); toast("Đã yêu cầu chạy vòng mới"); setTimeout(refresh, 3000); };
+  for (const box of $$("[data-task]")) box.onchange = () => save({ tasks: { [box.dataset.task]: box.checked } });
+  for (const sel of $$("[data-choice]")) sel.onchange = () => save({ [sel.dataset.choice]: sel.value });
+  for (const btn of $$("[data-act]")) btn.onclick = async () => {
+    if (btn.dataset.act === "break" && !confirm("Đột phá ngay?")) return;
+    btn.disabled = true;
+    const r = await post("/act", { action: btn.dataset.act });
+    btn.disabled = false;
+    toast((r.ok ? "✓ " : "✗ ") + r.msg);
+    setTimeout(refresh, 1500);
+  };
+
+  refresh();
+  setInterval(refresh, 5000);
+</script>
+</body>
+</html>

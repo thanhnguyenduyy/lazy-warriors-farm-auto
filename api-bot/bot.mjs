@@ -1,0 +1,531 @@
+// Bot Tiên giới gọi thẳng API của at-sp.ssvhue.work — không cần trình duyệt / Tampermonkey.
+// Chạy: node api-bot/bot.mjs            (mặc định CHỈ ĐỌC: in ra việc định làm, không gửi thao tác)
+//       DRY_RUN=false node api-bot/bot.mjs   (làm thật)
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+// ---------- Cấu hình ----------
+const dir = path.dirname(fileURLToPath(import.meta.url));
+function readEnvFile(file) {
+  if (!fs.existsSync(file)) return {};
+  return Object.fromEntries(
+    fs
+      .readFileSync(file, "utf8")
+      .split(/\r?\n/)
+      .filter((line) => line.includes("=") && !line.trim().startsWith("#"))
+      .map((line) => {
+        const i = line.indexOf("=");
+        return [line.slice(0, i).trim(), line.slice(i + 1).trim().replace(/^["']|["']$/g, "")];
+      }),
+  );
+}
+// Ưu tiên biến môi trường; sau đó api-bot/.env; cuối cùng dùng chung render-runner/.env
+const cfgEnv = {
+  ...readEnvFile(path.join(dir, "..", "render-runner", ".env")),
+  ...readEnvFile(path.join(dir, ".env")),
+  ...process.env,
+};
+const conf = (key, fallback) => (cfgEnv[key] ?? "") !== "" ? cfgEnv[key] : fallback;
+const on = (key, fallback = true) => String(conf(key, fallback)) !== "false";
+
+const BASE = conf("GAME_URL", "https://at-sp.ssvhue.work").replace(/\/$/, "");
+const USERNAME = conf("GAME_USERNAME", "");
+const PASSWORD = conf("GAME_PASSWORD", "");
+// Cấu hình đổi được lúc đang chạy (từ trang điều khiển); lưu ra file để giữ khi khởi động lại
+const SETTINGS_FILE = conf("SETTINGS_FILE", path.join(dir, "settings.json"));
+const settings = {
+  dryRun: on("DRY_RUN", true),
+  paused: false,
+  herb: conf("XIAN_HERB", "linh_thao"), // Linh Thảo
+  pill: conf("XIAN_PILL", "tu_khi"), // Tụ Khí Đan
+  place: conf("XIAN_PLACE", "linh_son"), // Linh Sơn
+  tasks: {
+    collect: on("TASK_COLLECT"), // Thu tu vi
+    field: on("TASK_FIELD"), // Linh điền: thu hết + gieo hết
+    furnace: on("TASK_FURNACE"), // Mở lò + luyện đan
+    trek: on("TASK_TREK"), // Tầm bảo
+    boss: on("TASK_BOSS"), // Boss Tiên giới
+  },
+};
+try {
+  const saved = JSON.parse(fs.readFileSync(SETTINGS_FILE, "utf8"));
+  Object.assign(settings, saved, { tasks: { ...settings.tasks, ...saved.tasks } });
+} catch (_error) {}
+function saveSettings() {
+  try {
+    fs.writeFileSync(SETTINGS_FILE, JSON.stringify(settings, null, 1));
+  } catch (_error) {}
+}
+const NORMAL_EVERY_MS = Number(conf("CHECK_SECONDS", 60)) * 1000;
+const COLLECT_MIN_MINUTES = Number(conf("COLLECT_MIN_MINUTES", 30));
+const TZ = conf("GAME_TIMEZONE", "Asia/Ho_Chi_Minh");
+
+if (!USERNAME || !PASSWORD) {
+  console.error("Thiếu GAME_USERNAME / GAME_PASSWORD (đặt trong api-bot/.env hoặc render-runner/.env).");
+  process.exit(1);
+}
+
+// ---------- Log ----------
+export const logs = [];
+function log(message) {
+  const line = `${new Date().toLocaleString("vi-VN", { timeZone: TZ })} ${message}`;
+  console.log(line);
+  logs.push(line);
+  if (logs.length > 500) logs.splice(0, logs.length - 500);
+}
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+// ---------- HTTP + phiên đăng nhập ----------
+let cookie = "";
+let catalog = null;
+
+async function login() {
+  const res = await fetch(`${BASE}/api/auth/login`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ username: USERNAME, password: PASSWORD }),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(`Đăng nhập lỗi HTTP ${res.status}: ${data.error || ""}`);
+  cookie = (res.headers.getSetCookie?.() || []).map((c) => c.split(";")[0]).join("; ");
+  log(`[BOT] Đã đăng nhập (${USERNAME}).`);
+}
+
+async function api(method, url, body, retried = false) {
+  if (!cookie) await login();
+  const res = await fetch(`${BASE}${url}`, {
+    method,
+    headers: { cookie, ...(body === undefined ? {} : { "content-type": "application/json" }) },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (res.status === 401 && !retried) {
+    log("[BOT] Phiên hết hạn, đăng nhập lại.");
+    cookie = "";
+    return api(method, url, body, true);
+  }
+  if (!res.ok) throw Object.assign(new Error(data.error || `HTTP ${res.status}`), { status: res.status });
+  return data;
+}
+
+/** Gửi thao tác trong game. settings.dryRun chỉ in ra. Trả về true nếu thành công. */
+async function act(action, label) {
+  if (settings.dryRun) {
+    log(`[DỰ ĐỊNH] ${label}  ${JSON.stringify(action)}`);
+    return false;
+  }
+  try {
+    const data = await api("POST", "/api/farm/act", action);
+    log(`[LÀM] ${label}${data.msg ? ` → ${data.msg}` : ""}`);
+    return true;
+  } catch (error) {
+    log(`[LỖI] ${label}: ${error.message}`);
+    return false;
+  }
+}
+
+async function getState() {
+  const data = await api("GET", "/api/farm");
+  if (data.catalog) catalog = data.catalog;
+  return { now: data.now, x: data.me?.xian };
+}
+const X = () => catalog.XIAN;
+const name = (group, id) => X()[group]?.[id]?.name ?? id;
+
+// ---------- Tác vụ thường ----------
+function pendingXp(x, now) {
+  // Công thức gần đúng của client (bỏ qua thưởng Linh Tuyền / phạt bị thương)
+  return Math.floor((Math.min(X().sitCap, Math.max(0, now - x.sit) / 3_600_000)) * x.rate);
+}
+
+async function doCollect(x, now) {
+  const pend = pendingXp(x, now);
+  if (pend <= 0) return;
+  if (!x.max && x.xp + pend >= x.need) {
+    log(`[BOT] Tu vi đủ đột phá (${x.xp}+${pend}/${x.need}); không thu, cần tự Đột phá.`);
+    return;
+  }
+  const minutes = (now - x.sit) / 60_000;
+  const full = now >= x.fullAt;
+  if (!full && minutes < COLLECT_MIN_MINUTES) return;
+  await act({ type: "xianCollect" }, `Thu tu vi (~${pend})`);
+}
+
+async function doField(x, now) {
+  const ripe = x.field.filter((p) => p && now >= p.readyAt).length;
+  if (ripe) {
+    await act({ type: "xianHarvestAll" }, `Linh điền: thu hết ${ripe} ô`);
+    if (!settings.dryRun) ({ x } = await getState());
+  }
+  const empty = x.field.filter((p) => !p).length + (settings.dryRun ? ripe : 0);
+  if (!empty) return;
+  const herb = X().herbs[settings.herb];
+  if (!herb) return log(`[BOT] Không có cây "${settings.herb}".`);
+  if (x.stones < herb.seed * empty) {
+    return log(`[BOT] Linh điền: thiếu linh thạch để gieo ${empty} ô ${herb.name}.`);
+  }
+  await act({ type: "xianPlantAll", herb: settings.herb }, `Linh điền: gieo hết ${empty} ô ${herb.name}`);
+}
+
+async function doFurnace(x, now) {
+  let busy = Boolean(x.furnace);
+  if (x.furnace && now >= x.furnace.readyAt) {
+    const ok = await act({ type: "xianTake" }, `Mở lò (${name("pills", x.furnace.pill)})`);
+    busy = !ok && !settings.dryRun;
+    if (ok) ({ x } = await getState());
+  }
+  if (busy) return;
+  const pill = X().pills[settings.pill];
+  if (!pill) return log(`[BOT] Không có đan "${settings.pill}".`);
+  const missing = Object.entries(pill.input).filter(([id, n]) => (x.bag[id] || 0) < n);
+  if (missing.length) {
+    return log(`[BOT] ${pill.name}: thiếu ${missing.map(([id, n]) => `${id} ${x.bag[id] || 0}/${n}`).join(", ")}.`);
+  }
+  await act({ type: "xianBrew", pill: settings.pill }, `Luyện ${pill.name}`);
+}
+
+async function doTrek(x, now) {
+  let away = Boolean(x.trek);
+  if (x.trek && now >= x.trek.readyAt) {
+    const ok = await act({ type: "xianTrekTake" }, `Tầm bảo: nhận đồ ở ${name("places", x.trek.place)}`);
+    away = !ok && !settings.dryRun;
+    if (ok) ({ x } = await getState());
+  }
+  if (away) return;
+  const place = X().places[settings.place];
+  if (!place) return log(`[BOT] Không có địa điểm "${settings.place}".`);
+  if (x.realm < place.realm) return log(`[BOT] Chưa đủ cảnh giới để đi ${place.name}.`);
+  if (x.stones < place.cost) return log(`[BOT] Thiếu linh thạch đi ${place.name} (${x.stones}/${place.cost}).`);
+  await act({ type: "xianTrek", place: settings.place }, `Tầm bảo: đi ${place.name}`);
+}
+
+export const status = { xian: null, boss: null, updatedAt: 0 };
+function summarize(x, now) {
+  const plots = x.field.filter(Boolean);
+  status.xian = {
+    now,
+    pending: pendingXp(x, now),
+    xp: x.xp,
+    need: x.need,
+    stones: x.stones,
+    realm: x.realm,
+    stage: x.stage,
+    fieldUsed: plots.length,
+    fieldTotal: x.field.length,
+    fieldReadyAt: plots.length ? Math.min(...plots.map((p) => p.readyAt)) : null,
+    furnace: x.furnace ? { name: name("pills", x.furnace.pill), readyAt: x.furnace.readyAt } : null,
+    trek: x.trek ? { name: name("places", x.trek.place), readyAt: x.trek.readyAt } : null,
+    weapon: (() => {
+      const a = (x.arms || []).find((arm) => arm.u === x.arm);
+      return a ? name("gear", a.id) : "Tay không";
+    })(),
+    bag: x.bag,
+  };
+  status.updatedAt = Date.now();
+}
+
+async function normalRound(readOnly = false) {
+  const { now, x } = await getState();
+  if (!x?.on) return log("[BOT] Tài khoản chưa mở Tiên giới.");
+  summarize(x, now);
+  if (readOnly) return;
+  const at = (t) => (now >= t ? "XONG" : new Date(t).toLocaleTimeString("vi-VN", { timeZone: TZ, hour: "2-digit", minute: "2-digit" }));
+  const plots = x.field.filter(Boolean);
+  const fieldNext = plots.length ? Math.min(...plots.map((p) => p.readyAt)) : null;
+  log(
+    `[TRẠNG THÁI] tu vi chờ ~${pendingXp(x, now)} (${x.xp}/${x.need}) · linh thạch ${x.stones}` +
+      ` · Linh điền ${plots.length}/${x.field.length} ô${fieldNext ? `, chín ${at(fieldNext)}` : ""}` +
+      ` · lò ${x.furnace ? `${name("pills", x.furnace.pill)} ${at(x.furnace.readyAt)}` : "nghỉ"}` +
+      ` · tầm bảo ${x.trek ? `${name("places", x.trek.place)} ${at(x.trek.readyAt)}` : "chưa đi"}`,
+  );
+  const tasks = [
+    ["collect", doCollect],
+    ["field", doField],
+    ["furnace", doFurnace],
+    ["trek", doTrek],
+  ];
+  for (const [key, fn] of tasks) {
+    if (!settings.tasks[key]) continue;
+    try {
+      // Lấy lại trạng thái mới sau mỗi tác vụ có thao tác
+      const fresh = settings.dryRun ? { now, x } : await getState();
+      await fn(fresh.x, fresh.now);
+    } catch (error) {
+      log(`[LỖI] ${key}: ${error.message}`);
+    }
+  }
+}
+
+// ---------- Boss ----------
+let bossDay = "";
+let bossSummaryDone = "";
+
+function counterArm(x, bossEl) {
+  const win = Object.keys(X().elements).find((k) => X().elements[k].beats === bossEl);
+  const arms = (x.arms || [])
+    .filter((a) => X().gear[a.id]?.el === win && X().gear[a.id]?.slot === "weapon")
+    .sort((a, b) => b.dmg - a.dmg || b.q - a.q);
+  return { win, arm: arms[0] };
+}
+
+async function bossFight() {
+  let boss = (await api("GET", "/api/farm/xian/boss")).boss;
+  bossDay = boss.day;
+  log(`[BOSS] Vào trận ${boss.name} (cấp ${boss.lv}).`);
+  let armChecked = "";
+  let restUntil = 0;
+  let hits = 0;
+  const cooldown = X().boss.cooldownMs;
+
+  while (true) {
+    const view = await api("GET", "/api/farm/xian/boss");
+    boss = view.boss;
+    status.boss = boss;
+    const now = view.now;
+    if (boss.phase !== "live" || now >= boss.to) break;
+    if (settings.paused || !settings.tasks.boss) {
+      log("[BOSS] Dừng đánh (bot tạm dừng hoặc đã tắt Boss).");
+      break;
+    }
+
+    // Chọn vũ khí khắc hệ khi hệ được tiết lộ
+    if (boss.el && armChecked !== boss.el) {
+      armChecked = boss.el;
+      const { x } = await getState();
+      const { win, arm } = counterArm(x, boss.el);
+      if (!arm) {
+        log(`[BOSS] Hệ ${name("elements", boss.el)}: không có vũ khí hệ ${name("elements", win)}.`);
+      } else if (x.arm === arm.u) {
+        log(`[BOSS] Hệ ${name("elements", boss.el)}: đang cầm ${name("gear", arm.id)} (khắc).`);
+      } else {
+        await act({ type: "xianWield", arm: arm.u }, `[BOSS] Đổi sang ${name("gear", arm.id)} khắc hệ ${name("elements", boss.el)}`);
+      }
+    }
+
+    const me = boss.mine || {};
+    if (!me.can) {
+      log("[BOSS] Chưa đủ cảnh giới để đánh.");
+      break;
+    }
+    if (me.dead && now < me.dead) {
+      await sleep(Math.min(5_000, me.dead - now + 200));
+      continue;
+    }
+    if (Date.now() < restUntil) {
+      await sleep(500);
+      continue;
+    }
+
+    if (settings.dryRun) {
+      log(`[DỰ ĐỊNH] [BOSS] Đánh (HP boss ${boss.hp}/${boss.max}, mỗi đòn ~${me.dmg}).`);
+      await sleep(10_000);
+      continue;
+    }
+    try {
+      await api("POST", "/api/farm/xian/boss/hit", {});
+      hits += 1;
+      if (hits % 60 === 0) log(`[BOSS] Đã đánh ${hits} đòn; boss còn ${boss.hp}/${boss.max}; tổng ${me.d} sát thương, hạng ${me.rank ?? "–"}.`);
+    } catch (error) {
+      if (!/hồi chiêu/i.test(error.message)) {
+        log(`[BOSS] Lỗi đánh: ${error.message}`);
+        restUntil = Date.now() + 3_000;
+      }
+    }
+    await sleep(cooldown + 120);
+  }
+
+  const end = (await api("GET", "/api/farm/xian/boss")).boss;
+  if (bossSummaryDone !== end.day) {
+    bossSummaryDone = end.day;
+    const m = end.mine || {};
+    log(`[BOSS] Kết thúc (${end.phase}). Bạn: ${m.n ?? 0} đòn, ${m.d ?? 0} sát thương, hạng ${m.rank ?? "–"}.`);
+  }
+}
+
+// ---------- Vòng chính ----------
+let stopping = false;
+let nextNormal = 0;
+export function runNow() {
+  nextNormal = 0;
+}
+async function main() {
+  log(`[BOT] Bắt đầu. Chế độ: ${settings.dryRun ? "CHỈ ĐỌC" : "LÀM THẬT"}. Tác vụ: ${Object.entries(settings.tasks).filter(([, v]) => v).map(([k]) => k).join(", ")}.`);
+  await login();
+  await getState();
+
+  while (!stopping) {
+    try {
+      if (settings.paused) {
+        if (Date.now() >= nextNormal) {
+          await normalRound(true);
+          status.boss = (await api("GET", "/api/farm/xian/boss")).boss;
+          nextNormal = Date.now() + NORMAL_EVERY_MS;
+        }
+        await sleep(2_000);
+        continue;
+      }
+      const view = await api("GET", "/api/farm/xian/boss");
+      const b = view.boss;
+      status.boss = b;
+      if (settings.tasks.boss) {
+        if (b.phase === "live" && view.now < b.to) {
+          await bossFight();
+          continue;
+        }
+        // Sắp tới giờ Boss: kiểm tra dày hơn, tạm dừng tác vụ thường
+        if (b.phase === "soon" && b.from - view.now < 90_000) {
+          if (bossDay !== `wait:${b.day}`) {
+            bossDay = `wait:${b.day}`;
+            log(`[BOSS] Sắp xuất hiện lúc ${new Date(b.from).toLocaleTimeString("vi-VN", { timeZone: TZ })}; chờ.`);
+          }
+          await sleep(2_000);
+          continue;
+        }
+      }
+      if (Date.now() >= nextNormal) {
+        await normalRound();
+        nextNormal = Date.now() + NORMAL_EVERY_MS;
+      }
+    } catch (error) {
+      log(`[LỖI] ${error.message}`);
+      if (/fetch failed|ECONN|ETIMEDOUT/i.test(error.message)) await sleep(15_000);
+    }
+    await sleep(5_000);
+  }
+}
+
+// ---------- Trang điều khiển qua mạng ----------
+const PANEL_PASSWORD = conf("PANEL_PASSWORD", "");
+const PORT = Number(conf("PORT", 8787));
+const MANUAL_ACTIONS = {
+  collect: () => ({ type: "xianCollect" }),
+  harvest: () => ({ type: "xianHarvestAll" }),
+  plant: () => ({ type: "xianPlantAll", herb: settings.herb }),
+  take: () => ({ type: "xianTake" }),
+  brew: () => ({ type: "xianBrew", pill: settings.pill }),
+  trekTake: () => ({ type: "xianTrekTake" }),
+  trek: () => ({ type: "xianTrek", place: settings.place }),
+  break: () => ({ type: "xianBreak" }),
+};
+
+function choices() {
+  if (!catalog) return {};
+  const x = status.xian || { realm: 0, stage: 0 };
+  const locked = (d) => x.realm < (d.realm || 0) || (x.realm === (d.realm || 0) && x.stage < (d.stage || 0));
+  const list = (group) =>
+    Object.entries(X()[group]).map(([id, d]) => ({ id, name: d.name, locked: locked(d) }));
+  return { herbs: list("herbs"), pills: list("pills"), places: list("places") };
+}
+
+async function startPanel() {
+  const http = await import("node:http");
+  const html = fs.readFileSync(path.join(dir, "panel.html"), "utf8");
+  const send = (res, code, body, type = "application/json; charset=utf-8") => {
+    res.writeHead(code, { "content-type": type, "cache-control": "no-store" });
+    res.end(typeof body === "string" ? body : JSON.stringify(body));
+  };
+  const authorized = (req) => {
+    const h = req.headers.authorization || "";
+    if (!h.startsWith("Basic ")) return false;
+    const decoded = Buffer.from(h.slice(6), "base64").toString();
+    return decoded.slice(decoded.indexOf(":") + 1) === PANEL_PASSWORD;
+  };
+  const readJson = (req) =>
+    new Promise((resolve) => {
+      let raw = "";
+      req.on("data", (c) => {
+        raw += c;
+        if (raw.length > 1e4) req.destroy();
+      });
+      req.on("end", () => {
+        try {
+          resolve(raw ? JSON.parse(raw) : {});
+        } catch (_error) {
+          resolve({});
+        }
+      });
+    });
+
+  http
+    .createServer(async (req, res) => {
+      const url = new URL(req.url, "http://x");
+      if (url.pathname === "/healthz") return send(res, 200, "ok", "text/plain");
+      if (!authorized(req)) {
+        res.writeHead(401, { "www-authenticate": 'Basic realm="xian-bot"' });
+        return res.end("Cần mật khẩu");
+      }
+      try {
+        if (req.method === "GET" && url.pathname === "/") return send(res, 200, html, "text/html; charset=utf-8");
+        if (req.method === "GET" && url.pathname === "/status") {
+          return send(res, 200, { settings, status, choices: choices(), logs: logs.slice(-200) });
+        }
+        if (req.method === "POST" && url.pathname === "/settings") {
+          const body = await readJson(req);
+          for (const key of ["dryRun", "paused"]) if (typeof body[key] === "boolean") settings[key] = body[key];
+          for (const key of ["herb", "pill", "place"]) {
+            if (typeof body[key] === "string" && catalog && X()[`${key}s`]?.[body[key]]) settings[key] = body[key];
+          }
+          if (body.tasks && typeof body.tasks === "object") {
+            for (const [k, v] of Object.entries(body.tasks)) if (k in settings.tasks && typeof v === "boolean") settings.tasks[k] = v;
+          }
+          saveSettings();
+          log(`[PANEL] Cập nhật cài đặt: ${JSON.stringify(body)}`);
+          runNow();
+          return send(res, 200, { settings });
+        }
+        if (req.method === "POST" && url.pathname === "/run") {
+          runNow();
+          return send(res, 200, { ok: true });
+        }
+        if (req.method === "POST" && url.pathname === "/act") {
+          const { action } = await readJson(req);
+          const make = MANUAL_ACTIONS[action];
+          if (!make) return send(res, 400, { error: "Thao tác không hợp lệ" });
+          // Bấm tay = làm thật, kể cả khi đang ở chế độ chỉ đọc
+          try {
+            const data = await api("POST", "/api/farm/act", make());
+            log(`[PANEL] ${action} → ${data.msg || "OK"}`);
+            runNow();
+            return send(res, 200, { ok: true, msg: data.msg || "OK" });
+          } catch (error) {
+            log(`[PANEL] ${action} lỗi: ${error.message}`);
+            return send(res, 200, { ok: false, msg: error.message });
+          }
+        }
+        send(res, 404, { error: "Không tìm thấy" });
+      } catch (error) {
+        send(res, 500, { error: error.message });
+      }
+    })
+    .listen(PORT, () => log(`[PANEL] Trang điều khiển: http://localhost:${PORT} (mật khẩu = PANEL_PASSWORD).`));
+
+  // Render free ngủ sau 15 phút không có request → tự ping URL công khai
+  if (process.env.RENDER_EXTERNAL_URL) {
+    setInterval(() => fetch(`${process.env.RENDER_EXTERNAL_URL}/healthz`).catch(() => {}), 10 * 60_000);
+  }
+}
+
+for (const signal of ["SIGINT", "SIGTERM"]) {
+  process.on(signal, () => {
+    stopping = true;
+    log(`[BOT] Nhận ${signal}, dừng.`);
+    process.exit(0);
+  });
+}
+
+if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.argv[1])) {
+  if (process.argv.includes("--once")) {
+    login()
+      .then(normalRound)
+      .then(async () => {
+        const v = await api("GET", "/api/farm/xian/boss");
+        log(`[BOSS] Trạng thái: ${v.boss.phase}, xuất hiện ${new Date(v.boss.from).toLocaleString("vi-VN", { timeZone: TZ })}, cấp ${v.boss.lv}.`);
+      })
+      .catch((error) => log(`[LỖI] ${error.message}`));
+  } else {
+    if (PANEL_PASSWORD) startPanel();
+    else log("[BOT] Không có PANEL_PASSWORD → không mở trang điều khiển.");
+    main();
+  }
+}

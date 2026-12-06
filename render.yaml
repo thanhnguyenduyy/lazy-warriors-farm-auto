@@ -4,7 +4,8 @@ services:
     runtime: docker
     plan: free
     region: singapore
-    dockerfilePath: ./render-runner/Dockerfile
+    # Bot Tiên giới gọi API trực tiếp (api-bot/). Bản Chrome cũ vẫn ở render-runner/Dockerfile.
+    dockerfilePath: ./api-bot/Dockerfile
     dockerContext: .
     healthCheckPath: /healthz
     autoDeploy: true
@@ -15,11 +16,5 @@ services:
         sync: false
       - key: PANEL_PASSWORD
         sync: false
-      - key: AT_SP_SETTINGS
-        sync: false
-      - key: START_LOWER
+      - key: DRY_RUN
         value: "false"
-      - key: START_IMMORTAL
-        value: "true"
-      - key: RELOAD_HOURS
-        value: "12"
