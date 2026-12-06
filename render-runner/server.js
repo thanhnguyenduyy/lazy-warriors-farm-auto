@@ -186,6 +186,23 @@ async function ensureAutomationRunning() {
   const targets = [];
   if (START_LOWER) targets.push("▶ Bật tự động Hạ Giới");
   if (START_IMMORTAL) targets.push("▶ Bật tự động Tiên giới");
+  // Đang ở Trang chủ của app → bấm "Nông trại vui vẻ" để vào game.
+  // Game nhớ thế giới đã vào lần trước; nếu ra Hạ Giới thì script tự đi Vườn → Lên Tiên giới.
+  const openedFarm = await page.evaluate(() => {
+    const visible = (selector) =>
+      [...document.querySelectorAll(selector)].some((el) => el.offsetParent !== null);
+    if (visible("nav.xs-tabs[aria-label='Tiên giới']") || visible("button.tab[data-farm]")) {
+      return false;
+    }
+    const farmEntry = [...document.querySelectorAll("button[data-view-link='farm']")].find(
+      (el) => el.offsetParent !== null,
+    );
+    if (!farmEntry) return false;
+    farmEntry.click();
+    return true;
+  });
+  if (openedFarm) log("[RUNNER] Đang ở Trang chủ → bấm vào Nông trại.");
+
   // Nút nằm trong bảng có thể đang thu gọn → bấm qua DOM thay vì chuột.
   const clicked = await page.evaluate((labels) => {
     const done = [];
