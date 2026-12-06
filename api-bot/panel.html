@@ -56,7 +56,8 @@
   </div>
 
   <div class="card">
-    <h2>Tự động</h2>
+    <h2>Tiên giới</h2>
+    <label class="sw"><b>Tự động Tiên giới</b> <input type="checkbox" id="xianOn"></label>
     <label class="sw">Thu tu vi <input type="checkbox" data-task="collect"></label>
     <label class="sw">Linh điền (thu + gieo) <input type="checkbox" data-task="field"></label>
     <label class="sw">Lò đan (mở lò + luyện) <input type="checkbox" data-task="furnace"></label>
@@ -69,6 +70,19 @@
     <div class="row" style="justify-content:space-between"><span>Cây gieo</span><select data-choice="herb"></select></div>
     <div class="row" style="justify-content:space-between;margin-top:8px"><span>Đan luyện</span><select data-choice="pill"></select></div>
     <div class="row" style="justify-content:space-between;margin-top:8px"><span>Nơi tầm bảo</span><select data-choice="place"></select></div>
+  </div>
+
+  <div class="card">
+    <h2>Hạ Giới (nông trại)</h2>
+    <label class="sw"><b>Tự động Hạ Giới</b> <input type="checkbox" id="lowerOn"></label>
+    <div class="grid" id="lowerStats" style="margin:8px 0"></div>
+    <div id="lowerTasks"></div>
+    <details style="margin-top:10px"><summary>Cây / con / nơi đi</summary>
+      <div id="lowerChoices" style="display:grid;gap:8px;margin-top:8px"></div>
+    </details>
+    <details style="margin-top:10px"><summary>Xưởng: chọn món từng máy</summary>
+      <div id="lowerMachines" style="display:grid;gap:8px;margin-top:8px"></div>
+    </details>
   </div>
 
   <div class="card">
@@ -148,8 +162,54 @@
     if (atBottom) box.scrollTop = box.scrollHeight;
   }
 
+
+  const opt = (list, value, extra = []) => [...extra, ...list].map((o) => `<option value="${o.id}" ${o.locked ? "disabled" : ""} ${o.id === value ? "selected" : ""}>${esc(o.name)}${o.locked ? " 🔒" : ""}</option>`).join("");
+  const AUTO = { id: "auto", name: "Tự động (giữ loại đang có)" };
+  const OFF = { id: "off", name: "Tắt" };
+  let lowerBuilt = "";
+  function renderLower() {
+    const L = S.settings.lower, ch = S.choices.lower || {}, sum = S.status.lower;
+    $("#lowerOn").checked = !!L.enabled;
+    $("#xianOn").checked = !!S.settings.xianEnabled;
+    $("#lowerStats").innerHTML = sum ? [
+      stat("Cấp · Xu", `${sum.level} · ${sum.coins.toLocaleString("vi")}`),
+      stat("Ruộng", sum.field), stat("Chuồng", sum.animals), stat("Xưởng", sum.machines),
+      stat("Khám phá", esc(sum.trips || "–")), stat("Giếng nước", sum.well),
+    ].join("") : stat("Trạng thái", "Chưa chạy vòng nào");
+    const key = JSON.stringify([L, Object.keys(ch)]);
+    if (key === lowerBuilt || document.activeElement?.closest?.("#lowerChoices,#lowerMachines")) return;
+    lowerBuilt = key;
+    $("#lowerTasks").innerHTML = Object.entries(S.lowerTasks).map(([k, label]) => `<label class="sw">${esc(label)} <input type="checkbox" data-ltask="${k}" ${L.tasks[k] ? "checked" : ""}></label>`).join("");
+    if (!ch.crops) return;
+    const row = (label, html) => `<div class="row" style="justify-content:space-between"><span>${label}</span>${html}</div>`;
+    const tk = ch.trayKinds || {};
+    $("#lowerChoices").innerHTML = [
+      row("Cây ruộng", `<select data-l="crop">${opt(ch.crops, L.crop, [AUTO])}</select>`),
+      row("Hoa", `<select data-l="flower">${opt(ch.flowers, L.flower, [AUTO])}</select>`),
+      row("Cá thả ao", `<select data-l="fish">${opt(ch.fish, L.fish, [AUTO])}</select>`),
+      row("Vườn thuốc", `<select data-tk="herb">${opt(tk.herb || [], L.trayKinds.herb, [AUTO, OFF])}</select>`),
+      row("Rừng trồng", `<select data-tk="forest">${opt(tk.forest || [], L.trayKinds.forest, [AUTO, OFF])}</select>`),
+      row("Nhà nấm", `<select data-tk="shroom">${opt(tk.shroom || [], L.trayKinds.shroom, [AUTO, OFF])}</select>`),
+      row("Ấp thần thú mới", `<select data-tk="legend">${opt(tk.legend || [], L.trayKinds.legend, [{ id: "off", name: "Không ấp (tốn đá quý)" }])}</select>`),
+      ...[0, 1, 2].map((i) => row(`Khám phá ${i + 1}`, `<select data-place="${i}">${opt(ch.places, L.places[i] ?? "", [{ id: "", name: "— không —" }])}</select>`)),
+    ].join("");
+    $("#lowerMachines").innerHTML = (ch.machines || []).map((m) => row(esc(m.name), `<select data-machine="${m.kind}">${opt(m.recipes, m.value, [{ id: "auto", name: "Tự động (món ít nhất)" }, OFF])}</select>`)).join("");
+  }
+  document.addEventListener("change", (e) => {
+    const t = e.target;
+    if (t.id === "lowerOn") return save({ lower: { enabled: t.checked } });
+    if (t.id === "xianOn") return save({ xianEnabled: t.checked });
+    if (t.dataset.ltask) return save({ lower: { tasks: { [t.dataset.ltask]: t.checked } } });
+    if (t.dataset.l) return save({ lower: { [t.dataset.l]: t.value } });
+    if (t.dataset.tk) return save({ lower: { trayKinds: { [t.dataset.tk]: t.value } } });
+    if (t.dataset.machine) return save({ lower: { machines: { [t.dataset.machine]: t.value } } });
+    if (t.dataset.place !== undefined) {
+      const places = [0, 1, 2].map((i) => document.querySelector(`[data-place="${i}"]`).value).filter(Boolean);
+      return save({ lower: { places } });
+    }
+  });
   async function refresh() {
-    try { S = await (await fetch("/status")).json(); render(); } catch (_e) {}
+    try { S = await (await fetch("/status")).json(); render(); renderLower(); } catch (_e) { console.error(_e); }
   }
   async function save(body) { await post("/settings", body); await refresh(); }
 

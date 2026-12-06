@@ -4,6 +4,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { createLower, defaultLowerSettings, LOWER_TASKS } from "./lower.mjs";
 
 // ---------- Cấu hình ----------
 const dir = path.dirname(fileURLToPath(import.meta.url));
@@ -47,10 +48,20 @@ const settings = {
     trek: on("TASK_TREK"), // Tầm bảo
     boss: on("TASK_BOSS"), // Boss Tiên giới
   },
+  xianEnabled: on("XIAN_ENABLED"),
+  lower: { ...defaultLowerSettings(), enabled: on("LOWER_ENABLED") },
 };
 try {
   const saved = JSON.parse(fs.readFileSync(SETTINGS_FILE, "utf8"));
+  const lowerDefault = settings.lower;
   Object.assign(settings, saved, { tasks: { ...settings.tasks, ...saved.tasks } });
+  settings.lower = {
+    ...lowerDefault,
+    ...(saved.lower || {}),
+    tasks: { ...lowerDefault.tasks, ...(saved.lower?.tasks || {}) },
+    trayKinds: { ...lowerDefault.trayKinds, ...(saved.lower?.trayKinds || {}) },
+    machines: { ...lowerDefault.machines, ...(saved.lower?.machines || {}) },
+  };
 } catch (_error) {}
 function saveSettings() {
   try {
@@ -131,6 +142,7 @@ async function getState() {
   return { now: data.now, x: data.me?.xian };
 }
 const X = () => catalog.XIAN;
+const lower = createLower({ api, act: (a, l) => act(a, l), log, settings });
 const name = (group, id) => X()[group]?.[id]?.name ?? id;
 
 // ---------- Tác vụ thường ----------
@@ -226,6 +238,11 @@ function summarize(x, now) {
 }
 
 async function normalRound(readOnly = false) {
+  if (settings.xianEnabled) await xianRound(readOnly);
+  if (!readOnly && settings.lower.enabled) await lower.round();
+}
+
+async function xianRound(readOnly = false) {
   const { now, x } = await getState();
   if (!x?.on) return log("[BOT] Tài khoản chưa mở Tiên giới.");
   summarize(x, now);
@@ -368,7 +385,7 @@ async function main() {
       const view = await api("GET", "/api/farm/xian/boss");
       const b = view.boss;
       status.boss = b;
-      if (settings.tasks.boss) {
+      if (settings.xianEnabled && settings.tasks.boss) {
         if (b.phase === "live" && view.now < b.to) {
           await bossFight();
           continue;
@@ -458,13 +475,36 @@ async function startPanel() {
       try {
         if (req.method === "GET" && url.pathname === "/") return send(res, 200, html, "text/html; charset=utf-8");
         if (req.method === "GET" && url.pathname === "/status") {
-          return send(res, 200, { settings, status, choices: choices(), logs: logs.slice(-200) });
+          return send(res, 200, {
+            settings,
+            status: { ...status, lower: lower.summary() },
+            choices: { ...choices(), lower: lower.choices() },
+            lowerTasks: LOWER_TASKS,
+            logs: logs.slice(-250),
+          });
         }
         if (req.method === "POST" && url.pathname === "/settings") {
           const body = await readJson(req);
           for (const key of ["dryRun", "paused"]) if (typeof body[key] === "boolean") settings[key] = body[key];
           for (const key of ["herb", "pill", "place"]) {
             if (typeof body[key] === "string" && catalog && X()[`${key}s`]?.[body[key]]) settings[key] = body[key];
+          }
+          if (typeof body.xianEnabled === "boolean") settings.xianEnabled = body.xianEnabled;
+          const lo = body.lower;
+          if (lo && typeof lo === "object") {
+            const L = settings.lower;
+            if (typeof lo.enabled === "boolean") L.enabled = lo.enabled;
+            for (const [k, v] of Object.entries(lo.tasks || {})) if (k in L.tasks && typeof v === "boolean") L.tasks[k] = v;
+            for (const key of ["crop", "flower", "fish"]) if (typeof lo[key] === "string" && lower.validChoice(key, lo[key])) L[key] = lo[key];
+            for (const [z, v] of Object.entries(lo.trayKinds || {})) {
+              const kinds = lower.catalog()?.TRAYS?.[z]?.kinds;
+              if (kinds && typeof v === "string" && (v === "auto" || v === "off" || kinds[v])) L.trayKinds[z] = v;
+            }
+            if (Array.isArray(lo.places) && lo.places.length <= 5 && lo.places.every((p) => lower.validChoice("place", p) && p !== "auto")) L.places = lo.places;
+            for (const [kind, v] of Object.entries(lo.machines || {})) {
+              const m = lower.catalog()?.MACHINES?.[kind];
+              if (m && typeof v === "string" && (v === "auto" || v === "off" || m.recipes.includes(v))) L.machines[kind] = v;
+            }
           }
           if (body.tasks && typeof body.tasks === "object") {
             for (const [k, v] of Object.entries(body.tasks)) if (k in settings.tasks && typeof v === "boolean") settings.tasks[k] = v;
