@@ -139,7 +139,7 @@
       <ul>
         <li>Chạy trên máy chủ <b>24/7</b> — tắt máy tính, tắt điện thoại vẫn chạy.</li>
         <li><b>Mỗi phút</b> kiểm tra 1 lượt: cái nào xong thì thu, chỗ nào trống thì làm tiếp.</li>
-        <li><b>Boss 20:30</b>: tự đổi vũ khí khắc hệ, đánh ~1 giây/đòn tới khi boss bị hạ / 21:00 (tạm ngưng việc khác). <b>Đừng bật AUTO trên trang game cùng lúc</b> — chung 1 hồi chiêu nên không thêm đòn nào.</li>
+        <li><b>Boss 20:30</b>: tự đổi vũ khí khắc hệ, đánh ~1 giây/đòn tới khi boss bị hạ / 21:00 (tạm ngưng việc khác). <b>Đừng bật AUTO trên trang game cùng lúc</b> — chung 1 hồi chiêu nên không thêm đòn nào. Bot bật "Tự uống" Hồi Xuân Đan (HP &lt; 50%) và luyện bù cho đủ số viên chọn ở Tùy chọn (lò ưu tiên luyện Hồi Xuân trước Tụ Khí khi thiếu).</li>
         <li><b>Phá trận</b> (mặc định tắt): 19:00–24:00, 5 phút quét bảng xếp hạng 1 lần; trận độ bền ≤ 500 và đủ linh lực thì đánh tới vỡ (không dùng phù), phá xong trộm linh dược luôn; đang trọng thương thì không đánh. Mỗi đòn 10% bị phản phệ.</li>
         <li><b>⚔ Phá ngay / 🤲 Trộm ngay</b>: làm liền, không cần giờ, kết quả xem Nhật ký (lọc "Phá/Trộm").</li>
         <li><b>Săn yêu thú</b> (mặc định tắt): chỉ săn lúc <b>8:00 sáng</b> — đánh liền hết lượt trong ngày rồi nghỉ; đổi vũ khí khắc hệ; không uống đan, không bỏ chạy. Đổi giờ trong Tùy chọn.</li>
@@ -235,15 +235,17 @@
     $("#bossStats").innerHTML = b ? [
       stat("Boss", `${phase[b.phase] || b.phase} · ${hm(b.from)}–${hm(b.to)}`),
       stat("Hệ", b.el ? EL[b.el] || esc(b.el) : "Bí mật"),
+      stat("Hồi Xuân Đan", `${x?.healPills ?? "–"} viên · ${st.healKeep ? `tự uống, giữ ${st.healKeep}` : "tắt"}`),
       stat("Máu Boss", `${(b.hp || 0).toLocaleString("vi")}/${(b.max || 0).toLocaleString("vi")}`),
       stat("Bạn", `${(b.mine?.d || 0).toLocaleString("vi")} · hạng ${b.mine?.rank ?? "–"}`),
     ].join("") : stat("Boss", "Đang tải…");
     once("#xTasks", JSON.stringify(st.tasks), Object.entries(XTASKS).map(([k, l]) => sw(l, `data-xtask="${k}"`, st.tasks[k])).join(""));
-    if (ch.herbs) once("#xChoices", JSON.stringify([st.herb, st.pill, st.place, st.beast, st.huntFrom]), [
+    if (ch.herbs) once("#xChoices", JSON.stringify([st.herb, st.pill, st.place, st.beast, st.huntFrom, st.healKeep]), [
       row("Cây Linh điền", `<select data-x="herb">${opt(ch.herbs, st.herb)}</select>`),
       row("Đan luyện", `<select data-x="pill">${opt(ch.pills, st.pill)}</select>`),
       row("Nơi tầm bảo", `<select data-x="place">${opt(ch.places, st.place)}</select>`),
       row("Yêu thú săn", `<select data-x="beast">${opt(ch.beasts || [], st.beast, [{ id: "auto", name: "Tự động (mạnh nhất)" }])}</select>`),
+      row("Hồi Xuân Đan cho boss", `<select data-heal="1">${[[0, "Tắt (không luyện, không tự uống)"], [3, "Giữ 3 viên"], [6, "Giữ 6 viên"], [10, "Giữ 10 viên"], [15, "Giữ 15 viên"]].map(([v, l]) => `<option value="${v}" ${v === st.healKeep ? "selected" : ""}>${l}</option>`).join("")}</select>`),
       row("Giờ săn", `<select data-hour="1">${Array.from({ length: 24 }, (_, h) => `<option value="${h}" ${h === st.huntFrom ? "selected" : ""}>${String(h).padStart(2, "0")}:00–${String(h).padStart(2, "0")}:59</option>`).join("")}</select>`),
     ].join(""));
 
@@ -310,6 +312,7 @@
     if (t.id === "lowerOn") return save({ lower: { enabled: t.checked } });
     if (d.xtask) return save({ tasks: { [d.xtask]: t.checked } });
     if (d.hour) return save({ huntFrom: Number(t.value) });
+    if (d.heal) return save({ healKeep: Number(t.value) });
     if (d.x) return save({ [d.x]: t.value });
     if (d.ltask) return save({ lower: { tasks: { [d.ltask]: t.checked } } });
     if (d.l) return save({ lower: { [d.l]: t.value } });

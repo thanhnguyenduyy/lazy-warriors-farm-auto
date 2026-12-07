@@ -51,6 +51,7 @@ const settings = {
     hunt: on("TASK_HUNT", false), // Săn yêu thú — mặc định TẮT
     siege: on("TASK_SIEGE", false), // Phá trận + trộm linh dược — mặc định TẮT
   },
+  healKeep: Number(conf("BOSS_HEAL_KEEP", 6)), // giữ sẵn N viên Hồi Xuân Đan cho boss + bật "Tự uống" (0 = tắt)
   siegeMaxHp: Number(conf("SIEGE_MAX_HP", 500)), // chỉ phá trận có độ bền ≤ ngưỡng
   siegeFrom: Number(conf("SIEGE_FROM_HOUR", 19)), // tự động từ 19:00
   siegeTo: Number(conf("SIEGE_TO_HOUR", 24)), // tới 24:00
@@ -203,6 +204,9 @@ async function doField(x, now) {
   await act({ type: "xianPlantAll", herb: settings.herb }, `Linh điền: gieo hết ${empty} ô ${herb.name}`);
 }
 
+const HEAL_PILL = "hoi_xuan";
+const pillCount = (x, id) => [].concat(x.pills?.[id] ?? []).reduce((a, n) => a + (Number(n) || 0), 0);
+
 async function doFurnace(x, now) {
   let busy = Boolean(x.furnace);
   if (x.furnace && now >= x.furnace.readyAt) {
@@ -211,13 +215,20 @@ async function doFurnace(x, now) {
     if (ok) ({ x } = await getState());
   }
   if (busy) return;
-  const pill = X().pills[settings.pill];
-  if (!pill) return log(`[BOT] Không có đan "${settings.pill}".`);
+  let pillId = settings.pill;
+  const heal = X().pills[HEAL_PILL];
+  if (settings.healKeep > 0 && settings.tasks.boss && heal && pillCount(x, HEAL_PILL) < settings.healKeep
+      && Object.entries(heal.input).every(([id, n]) => (x.bag[id] || 0) >= n)) {
+    pillId = HEAL_PILL; // thiếu Hồi Xuân Đan cho boss -> luyện bù trước
+  }
+  const pill = X().pills[pillId];
+  if (!pill) return log(`[BOT] Không có đan "${pillId}".`);
   const missing = Object.entries(pill.input).filter(([id, n]) => (x.bag[id] || 0) < n);
   if (missing.length) {
     return log(`[BOT] ${pill.name}: thiếu ${missing.map(([id, n]) => `${id} ${x.bag[id] || 0}/${n}`).join(", ")}.`);
   }
-  await act({ type: "xianBrew", pill: settings.pill }, `Luyện ${pill.name}`);
+  const note = pillId === HEAL_PILL ? ` (cho boss: có ${pillCount(x, HEAL_PILL)}/${settings.healKeep} viên)` : "";
+  await act({ type: "xianBrew", pill: pillId }, `Luyện ${pill.name}${note}`);
 }
 
 async function doTrek(x, now) {
@@ -345,6 +356,7 @@ function summarize(x, now) {
     })(),
     bag: x.bag,
     huntsLeft: x.huntsLeft,
+    healPills: pillCount(x, HEAL_PILL),
     qiLeft: x.qiLeft,
     mp: x.stats?.mp,
     hurtUntil: x.hurt && now < x.hurt.until ? x.hurt.until : null,
@@ -461,6 +473,15 @@ async function bossFight() {
     }
   }
 
+  try {
+    const { x } = await getState();
+    const want = settings.healKeep > 0;
+    if (Boolean(x.bossAuto) !== want) {
+      await act({ type: "xianBossAuto", on: want }, `[BOSS] ${want ? "Bật" : "Tắt"} Tự uống Hồi Xuân Đan (đang có ${pillCount(x, HEAL_PILL)} viên)`);
+    } else if (want) log(`[BOSS] Tự uống Hồi Xuân Đan: BẬT (có ${pillCount(x, HEAL_PILL)} viên).`);
+  } catch (error) {
+    log(`[BOSS] Không bật được Tự uống: ${error.message}`);
+  }
   await refresh();
   const watcher = (async () => {
     while (!stop) {
@@ -672,6 +693,7 @@ async function startPanel() {
           const body = await readJson(req);
           for (const key of ["dryRun", "paused"]) if (typeof body[key] === "boolean") settings[key] = body[key];
           if (Number.isInteger(body.siegeMaxHp) && body.siegeMaxHp > 0 && body.siegeMaxHp <= 50000) settings.siegeMaxHp = body.siegeMaxHp;
+          if (Number.isInteger(body.healKeep) && body.healKeep >= 0 && body.healKeep <= 30) settings.healKeep = body.healKeep;
           if (Number.isInteger(body.huntFrom) && body.huntFrom >= 0 && body.huntFrom <= 23) settings.huntFrom = body.huntFrom;
           if (typeof body.beast === "string" && (body.beast === "auto" || (catalog && X().beasts[body.beast]))) settings.beast = body.beast;
           for (const key of ["herb", "pill", "place"]) {
