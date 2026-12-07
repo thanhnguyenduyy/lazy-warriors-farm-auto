@@ -403,77 +403,133 @@ function counterArm(x, bossEl) {
   return { win, arm: arms[0] };
 }
 
+/**
+ * Đánh boss nhanh nhất có thể:
+ * - Vòng ĐÁNH gửi đòn theo nhịp `gap` (bắt đầu = hồi chiêu), không chờ đọc HP giữa các đòn.
+ *   Server cho lệch graceMs nên nhịp tự rút xuống tới hồi chiêu − grace/2; gặp "Chưa hồi chiêu" thì nới ra và bấm lại sau 60ms.
+ * - Vòng XEM chạy song song: đọc HP boss mỗi 3 giây (1 giây khi boss còn ≤ 3% HP), đổi vũ khí khắc hệ, phát hiện bị gục / hết trận.
+ */
 async function bossFight() {
-  let boss = (await api("GET", "/api/farm/xian/boss")).boss;
+  let view = await api("GET", "/api/farm/xian/boss");
+  let boss = view.boss;
   bossDay = boss.day;
   log(`[BOSS] Vào trận ${boss.name} (cấp ${boss.lv}).`);
+  const B = X().boss;
+  const cooldown = B.cooldownMs;
+  const grace = B.graceMs ?? 150;
+  const minGap = cooldown - Math.floor(grace / 2);
+  const maxGap = cooldown + 200;
+  let gap = cooldown;
+  let clockOff = view.now - Date.now(); // giờ server − giờ máy
   let armChecked = "";
-  let restUntil = 0;
+  let stop = false;
+  let stopMsg = "";
+  let lowLogged = false;
   let hits = 0;
-  const cooldown = X().boss.cooldownMs;
+  let cdErr = 0;
+  let okStreak = 0;
+  let lastSend = 0;
+  let lastErr = "";
+  const started = Date.now();
 
-  while (true) {
-    const view = await api("GET", "/api/farm/xian/boss");
+  async function refresh() {
+    view = await api("GET", "/api/farm/xian/boss");
     boss = view.boss;
     status.boss = boss;
-    const now = view.now;
-    if (boss.phase !== "live" || now >= boss.to) break;
+    clockOff = view.now - Date.now();
+    if (boss.phase !== "live" || view.now >= boss.to) return void (stop = true);
     if (settings.paused || !settings.tasks.boss) {
-      log("[BOSS] Dừng đánh (bot tạm dừng hoặc đã tắt Boss).");
-      break;
+      stopMsg = "[BOSS] Dừng đánh (bot tạm dừng hoặc đã tắt Boss).";
+      return void (stop = true);
     }
-
+    if (!boss.mine?.can) {
+      stopMsg = "[BOSS] Chưa đủ cảnh giới để đánh.";
+      return void (stop = true);
+    }
     // Chọn vũ khí khắc hệ khi hệ được tiết lộ
     if (boss.el && armChecked !== boss.el) {
       armChecked = boss.el;
       const { x } = await getState();
       const { win, arm } = counterArm(x, boss.el);
-      if (!arm) {
-        log(`[BOSS] Hệ ${name("elements", boss.el)}: không có vũ khí hệ ${name("elements", win)}.`);
-      } else if (x.arm === arm.u) {
-        log(`[BOSS] Hệ ${name("elements", boss.el)}: đang cầm ${name("gear", arm.id)} (khắc).`);
-      } else {
-        await act({ type: "xianWield", arm: arm.u }, `[BOSS] Đổi sang ${name("gear", arm.id)} khắc hệ ${name("elements", boss.el)}`);
+      if (!arm) log(`[BOSS] Hệ ${name("elements", boss.el)}: không có vũ khí hệ ${name("elements", win)}.`);
+      else if (x.arm === arm.u) log(`[BOSS] Hệ ${name("elements", boss.el)}: đang cầm ${name("gear", arm.id)} (khắc).`);
+      else await act({ type: "xianWield", arm: arm.u }, `[BOSS] Đổi sang ${name("gear", arm.id)} khắc hệ ${name("elements", boss.el)}`);
+    }
+    if (!lowLogged && boss.max && boss.hp <= boss.max * 0.03) {
+      lowLogged = true;
+      log(`[BOSS] Boss còn ${boss.hp}/${boss.max} HP — đọc HP mỗi giây, canh đòn kết liễu.`);
+    }
+  }
+
+  await refresh();
+  const watcher = (async () => {
+    while (!stop) {
+      await sleep(lowLogged ? 1_000 : 3_000);
+      if (stop) break;
+      try {
+        await refresh();
+      } catch (error) {
+        log(`[BOSS] Lỗi đọc trận: ${error.message}`);
       }
     }
+  })();
 
+  while (!stop) {
     const me = boss.mine || {};
-    if (!me.can) {
-      log("[BOSS] Chưa đủ cảnh giới để đánh.");
-      break;
-    }
-    if (me.dead && now < me.dead) {
-      await sleep(Math.min(5_000, me.dead - now + 200));
+    const serverNow = Date.now() + clockOff;
+    if (me.dead && serverNow < me.dead) {
+      await sleep(Math.min(1_000, me.dead - serverNow + 100));
       continue;
     }
-    if (Date.now() < restUntil) {
-      await sleep(500);
-      continue;
-    }
-
     if (settings.dryRun) {
       log(`[DỰ ĐỊNH] [BOSS] Đánh (HP boss ${boss.hp}/${boss.max}, mỗi đòn ~${me.dmg}).`);
       await sleep(10_000);
       continue;
     }
+    const wait = lastSend + gap - Date.now();
+    if (wait > 0) await sleep(wait);
+    if (stop) break;
+    lastSend = Date.now();
     try {
       await api("POST", "/api/farm/xian/boss/hit", {});
       hits += 1;
-      if (hits % 60 === 0) log(`[BOSS] Đã đánh ${hits} đòn; boss còn ${boss.hp}/${boss.max}; tổng ${me.d} sát thương, hạng ${me.rank ?? "–"}.`);
+      okStreak += 1;
+      if (okStreak >= 15 && gap > minGap) {
+        gap = Math.max(minGap, gap - 10);
+        okStreak = 0;
+      }
+      if (hits % 60 === 0) {
+        const m = boss.mine || {};
+        log(`[BOSS] Đã đánh ${hits} đòn (${((Date.now() - started) / hits / 1000).toFixed(2)} giây/đòn); boss còn ${boss.hp}/${boss.max}; tổng ${m.d} sát thương, hạng ${m.rank ?? "–"}.`);
+      }
     } catch (error) {
-      if (!/hồi chiêu/i.test(error.message)) {
-        log(`[BOSS] Lỗi đánh: ${error.message}`);
-        restUntil = Date.now() + 3_000;
+      okStreak = 0;
+      if (/hồi chiêu/i.test(error.message)) {
+        cdErr += 1;
+        gap = Math.min(maxGap, gap + 25);
+        lastSend = Date.now() - gap + 60; // bấm lại sau 60ms
+      } else if (/bị hạ|rút lui|kết thúc|đã hết/i.test(error.message)) {
+        stop = true;
+      } else {
+        if (error.message !== lastErr) log(`[BOSS] Lỗi đánh: ${error.message}`);
+        lastErr = error.message;
+        lastSend = Date.now() + 1_000 - gap; // nghỉ 1 giây rồi đọc lại trận (có thể vừa bị gục)
+        try {
+          await refresh();
+        } catch (_error) {}
       }
     }
-    await sleep(cooldown + 120);
   }
+  await watcher;
+  if (stopMsg) log(stopMsg);
 
   const end = (await api("GET", "/api/farm/xian/boss")).boss;
   if (bossSummaryDone !== end.day) {
     bossSummaryDone = end.day;
     const m = end.mine || {};
-    log(`[BOSS] Kết thúc (${end.phase}). Bạn: ${m.n ?? 0} đòn, ${m.d ?? 0} sát thương, hạng ${m.rank ?? "–"}.`);
+    const rate = hits ? ` (${((Date.now() - started) / hits / 1000).toFixed(2)} giây/đòn, ${cdErr} lần sớm quá phải bấm lại)` : "";
+    const prize = end.prize ? ` · thưởng: ${Object.entries(end.prize.give || {}).map(([k, n]) => `${n} ${name("mats", k)}`).join(", ")}${end.prize.stones ? `, ${end.prize.stones} linh thạch` : ""}${end.prize.kill ? " (có thưởng kết liễu!)" : ""}` : "";
+    log(`[BOSS] Kết thúc (${end.phase}${end.killer ? `, ${end.killer} kết liễu` : ""}). Bot ra ${hits} đòn${rate}. Tổng của bạn: ${m.n ?? 0} đòn, ${m.d ?? 0} sát thương, hạng ${m.rank ?? "–"}${prize}.`);
   }
 }
 
@@ -513,7 +569,7 @@ async function main() {
             bossDay = `wait:${b.day}`;
             log(`[BOSS] Sắp xuất hiện lúc ${new Date(b.from).toLocaleTimeString("vi-VN", { timeZone: TZ })}; chờ.`);
           }
-          await sleep(2_000);
+          await sleep(Math.max(50, Math.min(2_000, b.from - view.now + 30))); // vào trận đúng giây xuất hiện
           continue;
         }
       }
