@@ -5,6 +5,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { createLower, defaultLowerSettings, LOWER_TASKS } from "./lower.mjs";
+import { createSiege } from "./siege.mjs";
 
 // ---------- Cấu hình ----------
 const dir = path.dirname(fileURLToPath(import.meta.url));
@@ -48,7 +49,11 @@ const settings = {
     trek: on("TASK_TREK"), // Tầm bảo
     boss: on("TASK_BOSS"), // Boss Tiên giới
     hunt: on("TASK_HUNT", false), // Săn yêu thú — mặc định TẮT
+    siege: on("TASK_SIEGE", false), // Phá trận + trộm linh dược — mặc định TẮT
   },
+  siegeMaxHp: Number(conf("SIEGE_MAX_HP", 500)), // chỉ phá trận có độ bền ≤ ngưỡng
+  siegeFrom: Number(conf("SIEGE_FROM_HOUR", 19)), // tự động từ 19:00
+  siegeTo: Number(conf("SIEGE_TO_HOUR", 24)), // tới 24:00
   beast: conf("XIAN_BEAST", "auto"), // auto = con mạnh nhất đã mở
   huntFrom: Number(conf("HUNT_FROM_HOUR", 8)), // CHỈ săn trong khung giờ này (8:00–8:59 giờ VN), đánh liền hết lượt
   xianEnabled: on("XIAN_ENABLED"),
@@ -150,6 +155,17 @@ async function getState() {
 }
 const X = () => catalog.XIAN;
 const lower = createLower({ api, act: (a, l) => act(a, l), log, settings });
+const siege = createSiege({
+  api,
+  log,
+  settings,
+  name: (g, id) => name(g, id),
+  sleep: (ms) => sleep(ms),
+  getState: async () => ({ ...(await getState()), catalog }),
+});
+const SIEGE_EVERY_MS = 5 * 60_000;
+let nextSiege = 0;
+const hourVN = (t = Date.now()) => Number(new Date(t).toLocaleString("en-GB", { timeZone: TZ, hour: "2-digit", hour12: false }));
 const name = (group, id) => X()[group]?.[id]?.name ?? id;
 
 // ---------- Tác vụ thường ----------
@@ -329,6 +345,9 @@ function summarize(x, now) {
     })(),
     bag: x.bag,
     huntsLeft: x.huntsLeft,
+    qiLeft: x.qiLeft,
+    mp: x.stats?.mp,
+    hurtUntil: x.hurt && now < x.hurt.until ? x.hurt.until : null,
     huntPerDay: X().hunt.perDay,
   };
   status.updatedAt = Date.now();
@@ -502,6 +521,13 @@ async function main() {
         await normalRound();
         nextNormal = Date.now() + NORMAL_EVERY_MS;
       }
+      // Phá trận + trộm tự động: chỉ trong khung giờ, 5 phút / lần
+      const h = hourVN();
+      if (settings.xianEnabled && settings.tasks.siege && h >= settings.siegeFrom && h < settings.siegeTo && Date.now() >= nextSiege) {
+        nextSiege = Date.now() + SIEGE_EVERY_MS;
+        if (settings.dryRun) log("[DỰ ĐỊNH] [PHÁ TRẬN] Quét phá trận + trộm (chế độ chỉ đọc nên không làm).");
+        else await siege.run({ reason: "tự động" });
+      }
     } catch (error) {
       log(`[LỖI] ${error.message}`);
       if (/fetch failed|ECONN|ETIMEDOUT/i.test(error.message)) await sleep(15_000);
@@ -589,6 +615,7 @@ async function startPanel() {
         if (req.method === "POST" && url.pathname === "/settings") {
           const body = await readJson(req);
           for (const key of ["dryRun", "paused"]) if (typeof body[key] === "boolean") settings[key] = body[key];
+          if (Number.isInteger(body.siegeMaxHp) && body.siegeMaxHp > 0 && body.siegeMaxHp <= 50000) settings.siegeMaxHp = body.siegeMaxHp;
           if (Number.isInteger(body.huntFrom) && body.huntFrom >= 0 && body.huntFrom <= 23) settings.huntFrom = body.huntFrom;
           if (typeof body.beast === "string" && (body.beast === "auto" || (catalog && X().beasts[body.beast]))) settings.beast = body.beast;
           for (const key of ["herb", "pill", "place"]) {
@@ -625,6 +652,14 @@ async function startPanel() {
         }
         if (req.method === "POST" && url.pathname === "/act") {
           const { action } = await readJson(req);
+          if (action === "siegeNow" || action === "stealNow") {
+            if (siege.isBusy()) return send(res, 200, { ok: false, msg: "Đang quét, đợi chút" });
+            // Chạy nền (quét 18 động phủ mất ~10–30 giây), kết quả ghi vào Nhật ký
+            siege
+              .run(action === "siegeNow" ? { reason: "bấm Phá ngay" } : { doBreak: false, reason: "bấm Trộm ngay" })
+              .catch((error) => log(`[LỖI] ${action}: ${error.message}`));
+            return send(res, 200, { ok: true, msg: action === "siegeNow" ? "Đang phá + trộm… xem Nhật ký" : "Đang trộm… xem Nhật ký" });
+          }
           const make = MANUAL_ACTIONS[action];
           if (!make) return send(res, 400, { error: "Thao tác không hợp lệ" });
           // Bấm tay = làm thật, kể cả khi đang ở chế độ chỉ đọc

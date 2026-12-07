@@ -78,6 +78,14 @@
       <label class="sw main">Tự động Tiên giới <input type="checkbox" id="xianOn"></label>
       <div class="grid" id="xStats" style="margin-top:8px"></div>
     </div>
+    <div class="card">
+      <div class="grid" id="siegeStats"></div>
+      <div class="btns">
+        <button class="primary" data-act="siegeNow">⚔ Phá ngay</button>
+        <button class="primary" data-act="stealNow">🤲 Trộm ngay</button>
+      </div>
+      <p class="muted">Phá ngay: phá trận độ bền ≤ 500 rồi trộm luôn. Trộm ngay: trộm linh dược chín ở mọi động phủ đang mở trận. Bấm lúc nào cũng được.</p>
+    </div>
     <div class="card"><div class="grid" id="bossStats"></div></div>
     <div class="card"><details><summary>Việc tự làm</summary><div id="xTasks"></div></details></div>
     <div class="card"><details><summary>Tùy chọn</summary><div id="xChoices"></div></details></div>
@@ -116,6 +124,8 @@
         <button data-f="LÀM">✓ Đã làm</button>
         <button data-f="LỖI">⚠ Lỗi</button>
         <button data-f="BOSS">Boss</button>
+        <button data-f="TRỘM">Trộm</button>
+        <button data-f="PHÁ TRẬN">Phá</button>
         <button data-f="HẠ GIỚI">Hạ Giới</button>
       </div>
       <div id="logs"></div>
@@ -130,6 +140,8 @@
         <li>Chạy trên máy chủ <b>24/7</b> — tắt máy tính, tắt điện thoại vẫn chạy.</li>
         <li><b>Mỗi phút</b> kiểm tra 1 lượt: cái nào xong thì thu, chỗ nào trống thì làm tiếp.</li>
         <li><b>Boss 20:30</b>: tự đổi vũ khí khắc hệ, đánh tới 21:00 (tạm ngưng việc khác).</li>
+        <li><b>Phá trận</b> (mặc định tắt): 19:00–24:00, 5 phút quét bảng xếp hạng 1 lần; trận độ bền ≤ 500 và đủ linh lực thì đánh tới vỡ (không dùng phù), phá xong trộm linh dược luôn; đang trọng thương thì không đánh. Mỗi đòn 10% bị phản phệ.</li>
+        <li><b>⚔ Phá ngay / 🤲 Trộm ngay</b>: làm liền, không cần giờ, kết quả xem Nhật ký (lọc "Phá/Trộm").</li>
         <li><b>Săn yêu thú</b> (mặc định tắt): chỉ săn lúc <b>8:00 sáng</b> — đánh liền hết lượt trong ngày rồi nghỉ; đổi vũ khí khắc hệ; không uống đan, không bỏ chạy. Đổi giờ trong Tùy chọn.</li>
         <li>Thiếu xu / nguyên liệu thì bỏ qua, không tự mua.</li>
       </ul>
@@ -173,7 +185,7 @@
   const opt = (list, value, extra = []) => [...extra, ...list].map((o) => `<option value="${esc(o.id)}" ${o.locked ? "disabled" : ""} ${o.id === value ? "selected" : ""}>${esc(o.name)}${o.locked ? " 🔒" : ""}</option>`).join("");
   const AUTO = { id: "auto", name: "Tự động" }, OFF = { id: "off", name: "Tắt" };
   const EL = { kim: "Kim", moc: "Mộc", thuy: "Thủy", hoa: "Hỏa", tho: "Thổ" };
-  const XTASKS = { collect: "Thu tu vi", field: "Linh điền (thu + gieo)", furnace: "Lò đan (mở + luyện)", trek: "Tầm bảo", boss: "Boss 20:30", hunt: "Săn yêu thú (thử nghiệm)" };
+  const XTASKS = { collect: "Thu tu vi", field: "Linh điền (thu + gieo)", furnace: "Lò đan (mở + luyện)", trek: "Tầm bảo", boss: "Boss 20:30", hunt: "Săn yêu thú (thử nghiệm)", siege: "Phá trận ≤ 500 + trộm (19:00–24:00)" };
   let S = null, built = {}, filter = "";
 
   function showTab(t) {
@@ -213,6 +225,11 @@
       stat("Vũ khí", esc(x.weapon)),
       stat("Lượt săn", `${x.huntsLeft ?? "–"}/${x.huntPerDay ?? 10} · ${st.tasks.hunt ? `lúc ${String(st.huntFrom).padStart(2, "0")}:00` : "tắt"}`),
     ].join("") : stat("Trạng thái", "Đang tải…");
+    $("#siegeStats").innerHTML = x ? [
+      stat("Linh lực (lượt phá)", `${x.qiLeft ?? "–"}/${x.mp ?? "–"}`),
+      stat("Phá tự động", st.tasks.siege ? `${st.siegeFrom}:00–${st.siegeTo}:00` : "Tắt"),
+      ...(x.hurtUntil ? [stat("Trọng thương tới", hm(x.hurtUntil))] : []),
+    ].join("") : "";
     const b = s.boss;
     const phase = { soon: "Chưa tới giờ", live: "⚔ ĐANG ĐÁNH", won: "Đã hạ", fled: "Đã rút lui" };
     $("#bossStats").innerHTML = b ? [
