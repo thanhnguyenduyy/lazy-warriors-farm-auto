@@ -164,6 +164,8 @@ const siege = createSiege({
   sleep: (ms) => sleep(ms),
   getState: async () => ({ ...(await getState()), catalog }),
 });
+// Trong khung giờ [from, to); from > to = qua nửa đêm (vd 22 → 2)
+const inHours = (h, from, to) => (from < to ? h >= from && h < to : from > to ? h >= from || h < to % 24 : false);
 const SIEGE_EVERY_MS = 5 * 60_000;
 let nextSiege = 0;
 const hourVN = (t = Date.now()) => Number(new Date(t).toLocaleString("en-GB", { timeZone: TZ, hour: "2-digit", hour12: false }));
@@ -358,6 +360,7 @@ function summarize(x, now) {
     huntsLeft: x.huntsLeft,
     healPills: pillCount(x, HEAL_PILL),
     qiLeft: x.qiLeft,
+    siegeDmg: x.siegeDmg,
     mp: x.stats?.mp,
     hurtUntil: x.hurt && now < x.hurt.until ? x.hurt.until : null,
     huntPerDay: X().hunt.perDay,
@@ -600,7 +603,7 @@ async function main() {
       }
       // Phá trận + trộm tự động: chỉ trong khung giờ, 5 phút / lần
       const h = hourVN();
-      if (settings.xianEnabled && settings.tasks.siege && h >= settings.siegeFrom && h < settings.siegeTo && Date.now() >= nextSiege) {
+      if (settings.xianEnabled && settings.tasks.siege && inHours(h, settings.siegeFrom, settings.siegeTo) && Date.now() >= nextSiege) {
         nextSiege = Date.now() + SIEGE_EVERY_MS;
         if (settings.dryRun) log("[DỰ ĐỊNH] [PHÁ TRẬN] Quét phá trận + trộm (chế độ chỉ đọc nên không làm).");
         else await siege.run({ reason: "tự động" });
@@ -693,6 +696,8 @@ async function startPanel() {
           const body = await readJson(req);
           for (const key of ["dryRun", "paused"]) if (typeof body[key] === "boolean") settings[key] = body[key];
           if (Number.isInteger(body.siegeMaxHp) && body.siegeMaxHp > 0 && body.siegeMaxHp <= 50000) settings.siegeMaxHp = body.siegeMaxHp;
+          if (Number.isInteger(body.siegeFrom) && body.siegeFrom >= 0 && body.siegeFrom <= 23) settings.siegeFrom = body.siegeFrom;
+          if (Number.isInteger(body.siegeTo) && body.siegeTo >= 1 && body.siegeTo <= 24) settings.siegeTo = body.siegeTo;
           if (Number.isInteger(body.healKeep) && body.healKeep >= 0 && body.healKeep <= 30) settings.healKeep = body.healKeep;
           if (Number.isInteger(body.huntFrom) && body.huntFrom >= 0 && body.huntFrom <= 23) settings.huntFrom = body.huntFrom;
           if (typeof body.beast === "string" && (body.beast === "auto" || (catalog && X().beasts[body.beast]))) settings.beast = body.beast;
