@@ -47,7 +47,8 @@ const settings = {
     field: on("TASK_FIELD"), // Linh điền: thu hết + gieo hết
     furnace: on("TASK_FURNACE"), // Mở lò + luyện đan
     trek: on("TASK_TREK"), // Tầm bảo
-    boss: on("TASK_BOSS"), // Boss Tiên giới
+    boss: on("TASK_BOSS"), // Boss Tiên giới 20:30
+    sboss: on("TASK_SBOSS"), // Boss tông 21:00 (không uống đan)
     hunt: on("TASK_HUNT", false), // Săn yêu thú — mặc định TẮT
     siege: on("TASK_SIEGE", false), // Phá trận + trộm linh dược — mặc định TẮT
   },
@@ -260,8 +261,11 @@ let huntBusy = false;
 /** manual = bấm "Săn ngay": bỏ qua giờ săn / công tắc Săn / chế độ chỉ đọc, đánh liền hết lượt. */
 async function doHunt(x, now, manual = false) {
   // Không săn gần / trong giờ Boss
-  const b = status.boss;
-  if (b && settings.tasks.boss && (b.phase === "live" || (b.phase === "soon" && b.from - now < 10 * 60_000))) {
+  const near = (kind) => {
+    const b = status[kind];
+    return b && settings.tasks[kind] && (b.phase === "live" || (b.phase === "soon" && b.from - now < 10 * 60_000));
+  };
+  if (near("boss") || near("sboss")) {
     if (manual) log("[SĂN] Sắp / đang giờ Boss — để dành sức đánh Boss, không săn.");
     return;
   }
@@ -351,7 +355,7 @@ async function huntFight() {
   }
 }
 
-export const status = { xian: null, boss: null, updatedAt: 0 };
+export const status = { xian: null, boss: null, sboss: null, updatedAt: 0 };
 function summarize(x, now) {
   const plots = x.field.filter(Boolean);
   status.xian = {
@@ -422,8 +426,15 @@ async function xianRound(readOnly = false) {
 }
 
 // ---------- Boss ----------
-let bossDay = "";
-let bossSummaryDone = "";
+// 2 trận boss cùng luật: Boss Tiên giới (20:30, có uống Hồi Xuân Đan) và Boss tông (21:00, KHÔNG uống đan — user 07/12/2026)
+const FIGHTS = {
+  boss: { url: "/api/farm/xian/boss", cfg: () => X().boss, tag: "[BOSS]", heal: true },
+  sboss: { url: "/api/farm/xian/sboss", cfg: () => X().sect?.boss, tag: "[BOSS TÔNG]", heal: false },
+};
+const bossDay = {};
+const bossSummaryDone = {};
+const bossCantLogged = {};
+const itemName = (k) => X().mats?.[k]?.name ?? X().cores?.[k]?.name ?? X().herbs?.[k]?.name ?? X().pills?.[k]?.name ?? k;
 
 function counterArm(x, bossEl) {
   const win = Object.keys(X().elements).find((k) => X().elements[k].beats === bossEl);
@@ -439,12 +450,13 @@ function counterArm(x, bossEl) {
  *   Server cho lệch graceMs nên nhịp tự rút xuống tới hồi chiêu − grace/2; gặp "Chưa hồi chiêu" thì nới ra và bấm lại sau 60ms.
  * - Vòng XEM chạy song song: đọc HP boss mỗi 3 giây (1 giây khi boss còn ≤ 3% HP), đổi vũ khí khắc hệ, phát hiện bị gục / hết trận.
  */
-async function bossFight() {
-  let view = await api("GET", "/api/farm/xian/boss");
+async function bossFight(kind = "boss") {
+  const F = FIGHTS[kind];
+  let view = await api("GET", F.url);
   let boss = view.boss;
-  bossDay = boss.day;
-  log(`[BOSS] Vào trận ${boss.name} (cấp ${boss.lv}).`);
-  const B = X().boss;
+  bossDay[kind] = boss.day;
+  log(`${F.tag} Vào trận ${boss.name} (cấp ${boss.lv}).`);
+  const B = F.cfg() || X().boss;
   const cooldown = B.cooldownMs;
   const grace = B.graceMs ?? 150;
   const minGap = cooldown - Math.floor(grace / 2);
@@ -463,17 +475,17 @@ async function bossFight() {
   const started = Date.now();
 
   async function refresh() {
-    view = await api("GET", "/api/farm/xian/boss");
+    view = await api("GET", F.url);
     boss = view.boss;
-    status.boss = boss;
+    status[kind] = boss;
     clockOff = view.now - Date.now();
     if (boss.phase !== "live" || view.now >= boss.to) return void (stop = true);
-    if (settings.paused || !settings.tasks.boss) {
-      stopMsg = "[BOSS] Dừng đánh (bot tạm dừng hoặc đã tắt Boss).";
+    if (settings.paused || !settings.tasks[kind]) {
+      stopMsg = "${F.tag} Dừng đánh (bot tạm dừng hoặc đã tắt Boss).";
       return void (stop = true);
     }
     if (!boss.mine?.can) {
-      stopMsg = "[BOSS] Chưa đủ cảnh giới để đánh.";
+      stopMsg = "${F.tag} Chưa đủ cảnh giới để đánh.";
       return void (stop = true);
     }
     // Chọn vũ khí khắc hệ khi hệ được tiết lộ
@@ -481,24 +493,24 @@ async function bossFight() {
       armChecked = boss.el;
       const { x } = await getState();
       const { win, arm } = counterArm(x, boss.el);
-      if (!arm) log(`[BOSS] Hệ ${name("elements", boss.el)}: không có vũ khí hệ ${name("elements", win)}.`);
-      else if (x.arm === arm.u) log(`[BOSS] Hệ ${name("elements", boss.el)}: đang cầm ${name("gear", arm.id)} (khắc).`);
-      else await act({ type: "xianWield", arm: arm.u }, `[BOSS] Đổi sang ${name("gear", arm.id)} khắc hệ ${name("elements", boss.el)}`);
+      if (!arm) log(`${F.tag} Hệ ${name("elements", boss.el)}: không có vũ khí hệ ${name("elements", win)}.`);
+      else if (x.arm === arm.u) log(`${F.tag} Hệ ${name("elements", boss.el)}: đang cầm ${name("gear", arm.id)} (khắc).`);
+      else await act({ type: "xianWield", arm: arm.u }, `${F.tag} Đổi sang ${name("gear", arm.id)} khắc hệ ${name("elements", boss.el)}`);
     }
     if (!lowLogged && boss.max && boss.hp <= boss.max * 0.03) {
       lowLogged = true;
-      log(`[BOSS] Boss còn ${boss.hp}/${boss.max} HP — đọc HP mỗi giây, canh đòn kết liễu.`);
+      log(`${F.tag} Boss còn ${boss.hp}/${boss.max} HP — đọc HP mỗi giây, canh đòn kết liễu.`);
     }
   }
 
   try {
     const { x } = await getState();
-    const want = settings.healKeep > 0;
+    const want = F.heal && settings.healKeep > 0;
     if (Boolean(x.bossAuto) !== want) {
-      await act({ type: "xianBossAuto", on: want }, `[BOSS] ${want ? "Bật" : "Tắt"} Tự uống Hồi Xuân Đan (đang có ${pillCount(x, HEAL_PILL)} viên)`);
-    } else if (want) log(`[BOSS] Tự uống Hồi Xuân Đan: BẬT (có ${pillCount(x, HEAL_PILL)} viên).`);
+      await act({ type: "xianBossAuto", on: want }, `${F.tag} ${want ? "Bật" : "Tắt"} Tự uống Hồi Xuân Đan (đang có ${pillCount(x, HEAL_PILL)} viên)`);
+    } else if (want) log(`${F.tag} Tự uống Hồi Xuân Đan: BẬT (có ${pillCount(x, HEAL_PILL)} viên).`);
   } catch (error) {
-    log(`[BOSS] Không bật được Tự uống: ${error.message}`);
+    log(`${F.tag} Không bật được Tự uống: ${error.message}`);
   }
   await refresh();
   const watcher = (async () => {
@@ -508,7 +520,7 @@ async function bossFight() {
       try {
         await refresh();
       } catch (error) {
-        log(`[BOSS] Lỗi đọc trận: ${error.message}`);
+        log(`${F.tag} Lỗi đọc trận: ${error.message}`);
       }
     }
   })();
@@ -521,7 +533,7 @@ async function bossFight() {
       continue;
     }
     if (settings.dryRun) {
-      log(`[DỰ ĐỊNH] [BOSS] Đánh (HP boss ${boss.hp}/${boss.max}, mỗi đòn ~${me.dmg}).`);
+      log(`[DỰ ĐỊNH] ${F.tag} Đánh (HP boss ${boss.hp}/${boss.max}, mỗi đòn ~${me.dmg}).`);
       await sleep(10_000);
       continue;
     }
@@ -530,7 +542,7 @@ async function bossFight() {
     if (stop) break;
     lastSend = Date.now();
     try {
-      await api("POST", "/api/farm/xian/boss/hit", {});
+      await api("POST", `${F.url}/hit`, {});
       hits += 1;
       okStreak += 1;
       if (okStreak >= 15 && gap > minGap) {
@@ -539,7 +551,7 @@ async function bossFight() {
       }
       if (hits % 60 === 0) {
         const m = boss.mine || {};
-        log(`[BOSS] Đã đánh ${hits} đòn (${((Date.now() - started) / hits / 1000).toFixed(2)} giây/đòn); boss còn ${boss.hp}/${boss.max}; tổng ${m.d} sát thương, hạng ${m.rank ?? "–"}.`);
+        log(`${F.tag} Đã đánh ${hits} đòn (${((Date.now() - started) / hits / 1000).toFixed(2)} giây/đòn); boss còn ${boss.hp}/${boss.max}; tổng ${m.d} sát thương, hạng ${m.rank ?? "–"}.`);
       }
     } catch (error) {
       okStreak = 0;
@@ -550,7 +562,7 @@ async function bossFight() {
       } else if (/bị hạ|rút lui|kết thúc|đã hết/i.test(error.message)) {
         stop = true;
       } else {
-        if (error.message !== lastErr) log(`[BOSS] Lỗi đánh: ${error.message}`);
+        if (error.message !== lastErr) log(`${F.tag} Lỗi đánh: ${error.message}`);
         lastErr = error.message;
         lastSend = Date.now() + 1_000 - gap; // nghỉ 1 giây rồi đọc lại trận (có thể vừa bị gục)
         try {
@@ -562,13 +574,13 @@ async function bossFight() {
   await watcher;
   if (stopMsg) log(stopMsg);
 
-  const end = (await api("GET", "/api/farm/xian/boss")).boss;
-  if (bossSummaryDone !== end.day) {
-    bossSummaryDone = end.day;
+  const end = (await api("GET", F.url)).boss;
+  if (bossSummaryDone[kind] !== end.day) {
+    bossSummaryDone[kind] = end.day;
     const m = end.mine || {};
     const rate = hits ? ` (${((Date.now() - started) / hits / 1000).toFixed(2)} giây/đòn, ${cdErr} lần sớm quá phải bấm lại)` : "";
-    const prize = end.prize ? ` · thưởng: ${Object.entries(end.prize.give || {}).map(([k, n]) => `${n} ${name("mats", k)}`).join(", ")}${end.prize.stones ? `, ${end.prize.stones} linh thạch` : ""}${end.prize.kill ? " (có thưởng kết liễu!)" : ""}` : "";
-    log(`[BOSS] Kết thúc (${end.phase}${end.killer ? `, ${end.killer} kết liễu` : ""}). Bot ra ${hits} đòn${rate}. Tổng của bạn: ${m.n ?? 0} đòn, ${m.d ?? 0} sát thương, hạng ${m.rank ?? "–"}${prize}.`);
+    const prize = end.prize ? ` · thưởng: ${Object.entries(end.prize.give || {}).map(([k, n]) => `${n} ${itemName(k)}`).join(", ")}${end.prize.stones ? `, ${end.prize.stones} linh thạch` : ""}${end.prize.contrib ? `, ${end.prize.contrib} cống hiến` : ""}${end.prize.kill ? " (có thưởng kết liễu!)" : ""}` : "";
+    log(`${F.tag} Kết thúc (${end.phase}${end.killer ? `, ${end.killer} kết liễu` : ""}). Bot ra ${hits} đòn${rate}. Tổng của bạn: ${m.n ?? 0} đòn, ${m.d ?? 0} sát thương, hạng ${m.rank ?? "–"}${prize}.`);
   }
 }
 
@@ -589,29 +601,47 @@ async function main() {
         if (Date.now() >= nextNormal) {
           await normalRound(true);
           status.boss = (await api("GET", "/api/farm/xian/boss")).boss;
+          status.sboss = await api("GET", "/api/farm/xian/sboss").then((v) => v.boss, () => null);
           nextNormal = Date.now() + NORMAL_EVERY_MS;
         }
         await sleep(2_000);
         continue;
       }
-      const view = await api("GET", "/api/farm/xian/boss");
-      const b = view.boss;
-      status.boss = b;
-      if (settings.xianEnabled && settings.tasks.boss) {
-        if (b.phase === "live" && view.now < b.to) {
-          await bossFight();
+      let busyBoss = false;
+      for (const kind of Object.keys(FIGHTS)) {
+        let view;
+        try {
+          view = await api("GET", FIGHTS[kind].url);
+        } catch (error) {
+          if (kind === "boss") throw error;
+          status[kind] = null; // chưa vào tông / chưa mở Boss tông
           continue;
+        }
+        const b = view.boss;
+        status[kind] = b;
+        if (!settings.xianEnabled || !settings.tasks[kind]) continue;
+        if (b.phase === "live" && view.now < b.to) {
+          if (b.mine && !b.mine.can) {
+            if (bossCantLogged[kind] !== b.day) log(`${FIGHTS[kind].tag} Chưa đủ điều kiện để đánh.`);
+            bossCantLogged[kind] = b.day;
+            continue;
+          }
+          await bossFight(kind);
+          busyBoss = true;
+          break;
         }
         // Sắp tới giờ Boss: kiểm tra dày hơn, tạm dừng tác vụ thường
         if (b.phase === "soon" && b.from - view.now < 90_000) {
-          if (bossDay !== `wait:${b.day}`) {
-            bossDay = `wait:${b.day}`;
-            log(`[BOSS] Sắp xuất hiện lúc ${new Date(b.from).toLocaleTimeString("vi-VN", { timeZone: TZ })}; chờ.`);
+          if (bossDay[kind] !== `wait:${b.day}`) {
+            bossDay[kind] = `wait:${b.day}`;
+            log(`${FIGHTS[kind].tag} Sắp xuất hiện lúc ${new Date(b.from).toLocaleTimeString("vi-VN", { timeZone: TZ })}; chờ.`);
           }
           await sleep(Math.max(50, Math.min(2_000, b.from - view.now + 30))); // vào trận đúng giây xuất hiện
-          continue;
+          busyBoss = true;
+          break;
         }
       }
+      if (busyBoss) continue;
       if (Date.now() >= nextNormal) {
         await normalRound();
         nextNormal = Date.now() + NORMAL_EVERY_MS;

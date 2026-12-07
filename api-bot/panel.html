@@ -89,6 +89,7 @@
       <p class="muted">Phá ngay: phá trận có độ bền ≤ mức đã chọn rồi trộm luôn. Trộm ngay: trộm linh dược chín ở mọi động phủ đang mở trận. Săn ngay: đánh liền hết lượt săn yêu thú còn lại (không cần bật Săn tự động). Bấm lúc nào cũng được (trừ quanh giờ Boss).</p>
     </div>
     <div class="card"><div class="grid" id="bossStats"></div></div>
+    <div class="card"><div class="grid" id="sbossStats"></div></div>
     <div class="card"><details><summary>Việc tự làm</summary><div id="xTasks"></div></details></div>
     <div class="card"><details><summary>Tùy chọn</summary><div id="xChoices"></div></details></div>
     <div class="card">
@@ -141,6 +142,7 @@
       <ul>
         <li>Chạy trên máy chủ <b>24/7</b> — tắt máy tính, tắt điện thoại vẫn chạy.</li>
         <li><b>Mỗi phút</b> kiểm tra 1 lượt: cái nào xong thì thu, chỗ nào trống thì làm tiếp.</li>
+        <li><b>Boss tông 21:00</b>: đánh như Boss Tiên giới (đổi vũ khí khắc hệ, ~1 giây/đòn) nhưng <b>không uống đan</b> (bot tắt "Tự uống" trước trận).</li>
         <li><b>Boss 20:30</b>: tự đổi vũ khí khắc hệ, đánh ~1 giây/đòn tới khi boss bị hạ / 21:00 (tạm ngưng việc khác). <b>Đừng bật AUTO trên trang game cùng lúc</b> — chung 1 hồi chiêu nên không thêm đòn nào. Bot bật "Tự uống" Hồi Xuân Đan (HP &lt; 50%) và luyện bù cho đủ số viên chọn ở Tùy chọn (lò ưu tiên luyện Hồi Xuân trước Tụ Khí khi thiếu).</li>
         <li><b>Phá trận</b> (mặc định tắt): trong khung giờ chọn (mặc định 19:00–24:00), 5 phút quét bảng xếp hạng 1 lần; trận độ bền ≤ mức chọn (mặc định 500; trong ngoặc là số linh lực cần) và đủ linh lực thì đánh tới vỡ (không dùng phù), phá xong trộm linh dược luôn; đang trọng thương thì không đánh. Mỗi đòn 10% bị phản phệ.</li>
         <li><b>⚔ Phá ngay / 🤲 Trộm ngay</b>: làm liền, không cần giờ, kết quả xem Nhật ký (lọc "Phá/Trộm").</li>
@@ -187,7 +189,7 @@
   const opt = (list, value, extra = []) => [...extra, ...list].map((o) => `<option value="${esc(o.id)}" ${o.locked ? "disabled" : ""} ${o.id === value ? "selected" : ""}>${esc(o.name)}${o.locked ? " 🔒" : ""}</option>`).join("");
   const AUTO = { id: "auto", name: "Tự động" }, OFF = { id: "off", name: "Tắt" };
   const EL = { kim: "Kim", moc: "Mộc", thuy: "Thủy", hoa: "Hỏa", tho: "Thổ" };
-  const XTASKS = { collect: "Thu tu vi", field: "Linh điền (thu + gieo)", furnace: "Lò đan (mở + luyện)", trek: "Tầm bảo", boss: "Boss 20:30", hunt: "Săn yêu thú (thử nghiệm)", siege: "Phá trận + trộm tự động (theo mức & giờ ở thẻ Phá trận)" };
+  const XTASKS = { collect: "Thu tu vi", field: "Linh điền (thu + gieo)", furnace: "Lò đan (mở + luyện)", trek: "Tầm bảo", boss: "Boss Tiên giới 20:30 (có uống Hồi Xuân Đan)", sboss: "Boss tông 21:00 (không uống đan)", hunt: "Săn yêu thú (thử nghiệm)", siege: "Phá trận + trộm tự động (theo mức & giờ ở thẻ Phá trận)" };
   let S = null, built = {}, filter = "";
 
   function showTab(t) {
@@ -250,6 +252,13 @@
       stat("Máu Boss", `${(b.hp || 0).toLocaleString("vi")}/${(b.max || 0).toLocaleString("vi")}`),
       stat("Bạn", `${(b.mine?.d || 0).toLocaleString("vi")} · hạng ${b.mine?.rank ?? "–"}`),
     ].join("") : stat("Boss", "Đang tải…");
+    const sb = s.sboss;
+    $("#sbossStats").innerHTML = sb ? [
+      stat("Boss tông", `${phase[sb.phase] || sb.phase} · ${hm(sb.from)}–${hm(sb.to)}${st.tasks.sboss ? "" : " · bot tắt"}`),
+      stat("Hệ", sb.el ? EL[sb.el] || esc(sb.el) : "Bí mật"),
+      stat("Máu Boss tông", `${(sb.hp || 0).toLocaleString("vi")}/${(sb.max || 0).toLocaleString("vi")}`),
+      stat("Bạn", `${(sb.mine?.d || 0).toLocaleString("vi")} · hạng ${sb.mine?.rank ?? "–"}`),
+    ].join("") : stat("Boss tông", "Chưa có (chưa vào tông?)");
     once("#xTasks", JSON.stringify(st.tasks), Object.entries(XTASKS).map(([k, l]) => sw(l, `data-xtask="${k}"`, st.tasks[k])).join(""));
     if (ch.herbs) once("#xChoices", JSON.stringify([st.herb, st.pill, st.place, st.beast, st.huntFrom, st.healKeep]), [
       row("Cây Linh điền", `<select data-x="herb">${opt(ch.herbs, st.herb)}</select>`),
