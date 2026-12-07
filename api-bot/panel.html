@@ -130,6 +130,7 @@
         <li>Chạy trên máy chủ <b>24/7</b> — tắt máy tính, tắt điện thoại vẫn chạy.</li>
         <li><b>Mỗi phút</b> kiểm tra 1 lượt: cái nào xong thì thu, chỗ nào trống thì làm tiếp.</li>
         <li><b>Boss 20:30</b>: tự đổi vũ khí khắc hệ, đánh tới 21:00 (tạm ngưng việc khác).</li>
+        <li><b>Săn yêu thú</b> (mặc định tắt): mỗi lượt kiểm tra đánh 1 trận, đổi vũ khí khắc hệ; không uống đan, không bỏ chạy; không săn từ 20:20 tới hết Boss.</li>
         <li>Thiếu xu / nguyên liệu thì bỏ qua, không tự mua.</li>
       </ul>
 
@@ -172,7 +173,7 @@
   const opt = (list, value, extra = []) => [...extra, ...list].map((o) => `<option value="${esc(o.id)}" ${o.locked ? "disabled" : ""} ${o.id === value ? "selected" : ""}>${esc(o.name)}${o.locked ? " 🔒" : ""}</option>`).join("");
   const AUTO = { id: "auto", name: "Tự động" }, OFF = { id: "off", name: "Tắt" };
   const EL = { kim: "Kim", moc: "Mộc", thuy: "Thủy", hoa: "Hỏa", tho: "Thổ" };
-  const XTASKS = { collect: "Thu tu vi", field: "Linh điền (thu + gieo)", furnace: "Lò đan (mở + luyện)", trek: "Tầm bảo", boss: "Boss 20:30" };
+  const XTASKS = { collect: "Thu tu vi", field: "Linh điền (thu + gieo)", furnace: "Lò đan (mở + luyện)", trek: "Tầm bảo", boss: "Boss 20:30", hunt: "Săn yêu thú (thử nghiệm)" };
   let S = null, built = {}, filter = "";
 
   function showTab(t) {
@@ -210,6 +211,7 @@
       stat("Lò đan", x.furnace ? `${esc(x.furnace.name)} · ${hm(x.furnace.readyAt, x.now)}` : "Nghỉ"),
       stat("Tầm bảo", x.trek ? `${esc(x.trek.name)} · ${hm(x.trek.readyAt, x.now)}` : "Chưa đi"),
       stat("Vũ khí", esc(x.weapon)),
+      stat("Lượt săn", `${x.huntsLeft ?? "–"}/${x.huntPerDay ?? 10}${st.tasks.hunt ? "" : " · tắt"}`),
     ].join("") : stat("Trạng thái", "Đang tải…");
     const b = s.boss;
     const phase = { soon: "Chưa tới giờ", live: "⚔ ĐANG ĐÁNH", won: "Đã hạ", fled: "Đã rút lui" };
@@ -220,10 +222,11 @@
       stat("Bạn", `${(b.mine?.d || 0).toLocaleString("vi")} · hạng ${b.mine?.rank ?? "–"}`),
     ].join("") : stat("Boss", "Đang tải…");
     once("#xTasks", JSON.stringify(st.tasks), Object.entries(XTASKS).map(([k, l]) => sw(l, `data-xtask="${k}"`, st.tasks[k])).join(""));
-    if (ch.herbs) once("#xChoices", JSON.stringify([st.herb, st.pill, st.place]), [
+    if (ch.herbs) once("#xChoices", JSON.stringify([st.herb, st.pill, st.place, st.beast]), [
       row("Cây Linh điền", `<select data-x="herb">${opt(ch.herbs, st.herb)}</select>`),
       row("Đan luyện", `<select data-x="pill">${opt(ch.pills, st.pill)}</select>`),
       row("Nơi tầm bảo", `<select data-x="place">${opt(ch.places, st.place)}</select>`),
+      row("Yêu thú săn", `<select data-x="beast">${opt(ch.beasts || [], st.beast, [{ id: "auto", name: "Tự động (mạnh nhất)" }])}</select>`),
     ].join(""));
 
     // ---- Hạ Giới ----

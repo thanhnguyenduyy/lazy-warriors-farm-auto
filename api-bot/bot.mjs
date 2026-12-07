@@ -47,12 +47,18 @@ const settings = {
     furnace: on("TASK_FURNACE"), // Mở lò + luyện đan
     trek: on("TASK_TREK"), // Tầm bảo
     boss: on("TASK_BOSS"), // Boss Tiên giới
+    hunt: on("TASK_HUNT", false), // Săn yêu thú — mặc định TẮT
   },
+  beast: conf("XIAN_BEAST", "auto"), // auto = con mạnh nhất đã mở
   xianEnabled: on("XIAN_ENABLED"),
   lower: { ...defaultLowerSettings(), enabled: on("LOWER_ENABLED") },
 };
 try {
-  const saved = JSON.parse(fs.readFileSync(SETTINGS_FILE, "utf8"));
+  // File cài đặt (máy local) hoặc biến SETTINGS_JSON (Render: được ghi lại trước mỗi lần deploy)
+  const saved = fs.existsSync(SETTINGS_FILE)
+    ? JSON.parse(fs.readFileSync(SETTINGS_FILE, "utf8"))
+    : JSON.parse(conf("SETTINGS_JSON", "{}"));
+  delete saved.dryRun; // chế độ làm thật / chỉ đọc luôn theo DRY_RUN của máy chủ
   const lowerDefault = settings.lower;
   Object.assign(settings, saved, { tasks: { ...settings.tasks, ...saved.tasks } });
   settings.lower = {
@@ -212,6 +218,80 @@ async function doTrek(x, now) {
   await act({ type: "xianTrek", place: settings.place }, `Tầm bảo: đi ${place.name}`);
 }
 
+// ---------- Săn yêu thú (không tự uống đan, không bỏ chạy) ----------
+const beastLocked = (x, b) => x.realm < (b.realm || 0) || (x.realm === (b.realm || 0) && x.stage < (b.stage || 0));
+function pickBeast(x) {
+  const beasts = Object.entries(X().beasts).filter(([, b]) => !beastLocked(x, b));
+  if (settings.beast !== "auto") return beasts.some(([id]) => id === settings.beast) ? settings.beast : null;
+  return beasts.at(-1)?.[0] ?? null; // con mạnh nhất đã mở
+}
+
+async function doHunt(x, now) {
+  // Không săn gần / trong giờ Boss
+  const b = status.boss;
+  if (b && settings.tasks.boss && (b.phase === "live" || (b.phase === "soon" && b.from - now < 10 * 60_000))) return;
+  const live = x.hunt && now < x.hunt.fleeAt;
+  if (!live && (x.huntsLeft || 0) <= 0) return;
+  const beast = live ? x.hunt.beast : pickBeast(x);
+  if (!beast) return log("[SĂN] Chưa chọn được yêu thú (chưa mở khóa?).");
+  if (settings.dryRun) return log(`[DỰ ĐỊNH] [SĂN] Săn ${name("beasts", beast)} (còn ${x.huntsLeft} lượt).`);
+  if (!live) {
+    try {
+      await api("POST", "/api/farm/act", { type: "xianHuntStart", beast });
+    } catch (error) {
+      return log(`[LỖI] [SĂN] Không bắt đầu được ${name("beasts", beast)}: ${error.message}`);
+    }
+    log(`[SĂN] Bắt đầu săn ${name("beasts", beast)} (còn ${x.huntsLeft - 1} lượt).`);
+  } else {
+    log(`[SĂN] Tiếp tục trận ${name("beasts", beast)} đang dở.`);
+  }
+  await huntFight();
+}
+
+async function huntFight() {
+  const cooldown = X().hunt.cooldownMs;
+  let armChecked = "";
+  let hits = 0;
+  let { now, x } = await getState();
+  while (x.hunt && !stopping && !settings.paused) {
+    const h = x.hunt;
+    // Đổi vũ khí khắc hệ yêu thú (hệ ngẫu nhiên mỗi trận)
+    if (h.el && armChecked !== h.el) {
+      armChecked = h.el;
+      const { win, arm } = counterArm(x, h.el);
+      if (arm && x.arm !== arm.u) {
+        await act({ type: "xianWield", arm: arm.u }, `[SĂN] Đổi sang ${name("gear", arm.id)} khắc hệ ${name("elements", h.el)}`);
+      } else if (!arm) {
+        log(`[SĂN] Không có vũ khí hệ ${name("elements", win)} để khắc ${name("elements", h.el)}.`);
+      }
+    }
+    try {
+      const data = await api("POST", "/api/farm/act", { type: "xianHit" });
+      hits += 1;
+      if (data.me?.xian) {
+        x = data.me.xian;
+        now = data.now ?? Date.now();
+      } else ({ now, x } = await getState());
+    } catch (error) {
+      if (!/hồi chiêu/i.test(error.message)) {
+        log(`[SĂN] Lỗi đánh: ${error.message}`);
+        await sleep(3_000);
+        ({ now, x } = await getState());
+      }
+    }
+    if (x.hunt && now >= x.hunt.fleeAt + 5_000) break; // hết giờ mà server chưa chốt
+    await sleep(cooldown + 120);
+  }
+  ({ now, x } = await getState());
+  const c = x.catch;
+  if (c) {
+    const result = c.won
+      ? `THẮNG — nhận ${Object.entries(c.drop || {}).map(([id, n]) => `${n} ${name("mats", id)}`).join(", ")}, ${c.stones} linh thạch`
+      : c.dead ? "THUA (bị đánh gục)" : "yêu thú chạy mất";
+    log(`[SĂN] ${name("beasts", c.beast)}: ${result} · ${hits} đòn · còn ${x.huntsLeft} lượt.`);
+  }
+}
+
 export const status = { xian: null, boss: null, updatedAt: 0 };
 function summarize(x, now) {
   const plots = x.field.filter(Boolean);
@@ -233,6 +313,8 @@ function summarize(x, now) {
       return a ? name("gear", a.id) : "Tay không";
     })(),
     bag: x.bag,
+    huntsLeft: x.huntsLeft,
+    huntPerDay: X().hunt.perDay,
   };
   status.updatedAt = Date.now();
 }
@@ -261,6 +343,7 @@ async function xianRound(readOnly = false) {
     ["field", doField],
     ["furnace", doFurnace],
     ["trek", doTrek],
+    ["hunt", doHunt],
   ];
   for (const [key, fn] of tasks) {
     if (!settings.tasks[key]) continue;
@@ -432,7 +515,12 @@ function choices() {
   const locked = (d) => x.realm < (d.realm || 0) || (x.realm === (d.realm || 0) && x.stage < (d.stage || 0));
   const list = (group) =>
     Object.entries(X()[group]).map(([id, d]) => ({ id, name: d.name, locked: locked(d) }));
-  return { herbs: list("herbs"), pills: list("pills"), places: list("places") };
+  return {
+    herbs: list("herbs"),
+    pills: list("pills"),
+    places: list("places"),
+    beasts: Object.entries(X().beasts).map(([id, d]) => ({ id, name: d.name, locked: beastLocked(x, d) })),
+  };
 }
 
 async function startPanel() {
@@ -486,6 +574,7 @@ async function startPanel() {
         if (req.method === "POST" && url.pathname === "/settings") {
           const body = await readJson(req);
           for (const key of ["dryRun", "paused"]) if (typeof body[key] === "boolean") settings[key] = body[key];
+          if (typeof body.beast === "string" && (body.beast === "auto" || (catalog && X().beasts[body.beast]))) settings.beast = body.beast;
           for (const key of ["herb", "pill", "place"]) {
             if (typeof body[key] === "string" && catalog && X()[`${key}s`]?.[body[key]]) settings[key] = body[key];
           }
