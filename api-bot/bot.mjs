@@ -50,6 +50,7 @@ const settings = {
     hunt: on("TASK_HUNT", false), // Săn yêu thú — mặc định TẮT
   },
   beast: conf("XIAN_BEAST", "auto"), // auto = con mạnh nhất đã mở
+  huntFrom: Number(conf("HUNT_FROM_HOUR", 8)), // CHỈ săn trong khung giờ này (8:00–8:59 giờ VN), đánh liền hết lượt
   xianEnabled: on("XIAN_ENABLED"),
   lower: { ...defaultLowerSettings(), enabled: on("LOWER_ENABLED") },
 };
@@ -231,10 +232,24 @@ async function doHunt(x, now) {
   const b = status.boss;
   if (b && settings.tasks.boss && (b.phase === "live" || (b.phase === "soon" && b.from - now < 10 * 60_000))) return;
   const live = x.hunt && now < x.hunt.fleeAt;
+  const hour = Number(new Date(now).toLocaleString("en-GB", { timeZone: TZ, hour: "2-digit", hour12: false }));
+  if (!live && hour !== settings.huntFrom) return; // chỉ săn trong khung giờ đã chọn
   if (!live && (x.huntsLeft || 0) <= 0) return;
+  if (settings.dryRun) return log(`[DỰ ĐỊNH] [SĂN] Săn ${name("beasts", pickBeast(x) ?? "?")} (còn ${x.huntsLeft} lượt).`);
+  // Đánh liền hết lượt trong khung giờ
+  for (let i = 0; i < 20 && !stopping && !settings.paused && settings.tasks.hunt; i += 1) {
+    const fresh = i === 0 ? { now, x } : await getState();
+    const stillLive = fresh.x.hunt && fresh.now < fresh.x.hunt.fleeAt;
+    const h = Number(new Date(fresh.now).toLocaleString("en-GB", { timeZone: TZ, hour: "2-digit", hour12: false }));
+    if (!stillLive && ((fresh.x.huntsLeft || 0) <= 0 || h !== settings.huntFrom)) break;
+    await huntOnce(fresh.x, fresh.now);
+  }
+}
+
+async function huntOnce(x, now) {
+  const live = x.hunt && now < x.hunt.fleeAt;
   const beast = live ? x.hunt.beast : pickBeast(x);
   if (!beast) return log("[SĂN] Chưa chọn được yêu thú (chưa mở khóa?).");
-  if (settings.dryRun) return log(`[DỰ ĐỊNH] [SĂN] Săn ${name("beasts", beast)} (còn ${x.huntsLeft} lượt).`);
   if (!live) {
     try {
       await api("POST", "/api/farm/act", { type: "xianHuntStart", beast });
@@ -574,6 +589,7 @@ async function startPanel() {
         if (req.method === "POST" && url.pathname === "/settings") {
           const body = await readJson(req);
           for (const key of ["dryRun", "paused"]) if (typeof body[key] === "boolean") settings[key] = body[key];
+          if (Number.isInteger(body.huntFrom) && body.huntFrom >= 0 && body.huntFrom <= 23) settings.huntFrom = body.huntFrom;
           if (typeof body.beast === "string" && (body.beast === "auto" || (catalog && X().beasts[body.beast]))) settings.beast = body.beast;
           for (const key of ["herb", "pill", "place"]) {
             if (typeof body[key] === "string" && catalog && X()[`${key}s`]?.[body[key]]) settings[key] = body[key];
