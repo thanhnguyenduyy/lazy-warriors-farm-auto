@@ -256,22 +256,37 @@ function pickBeast(x) {
   return beasts.at(-1)?.[0] ?? null; // con mạnh nhất đã mở
 }
 
-async function doHunt(x, now) {
+let huntBusy = false;
+/** manual = bấm "Săn ngay": bỏ qua giờ săn / công tắc Săn / chế độ chỉ đọc, đánh liền hết lượt. */
+async function doHunt(x, now, manual = false) {
   // Không săn gần / trong giờ Boss
   const b = status.boss;
-  if (b && settings.tasks.boss && (b.phase === "live" || (b.phase === "soon" && b.from - now < 10 * 60_000))) return;
+  if (b && settings.tasks.boss && (b.phase === "live" || (b.phase === "soon" && b.from - now < 10 * 60_000))) {
+    if (manual) log("[SĂN] Sắp / đang giờ Boss — để dành sức đánh Boss, không săn.");
+    return;
+  }
   const live = x.hunt && now < x.hunt.fleeAt;
   const hour = Number(new Date(now).toLocaleString("en-GB", { timeZone: TZ, hour: "2-digit", hour12: false }));
-  if (!live && hour !== settings.huntFrom) return; // chỉ săn trong khung giờ đã chọn
-  if (!live && (x.huntsLeft || 0) <= 0) return;
-  if (settings.dryRun) return log(`[DỰ ĐỊNH] [SĂN] Săn ${name("beasts", pickBeast(x) ?? "?")} (còn ${x.huntsLeft} lượt).`);
-  // Đánh liền hết lượt trong khung giờ
-  for (let i = 0; i < 20 && !stopping && !settings.paused && settings.tasks.hunt; i += 1) {
-    const fresh = i === 0 ? { now, x } : await getState();
-    const stillLive = fresh.x.hunt && fresh.now < fresh.x.hunt.fleeAt;
-    const h = Number(new Date(fresh.now).toLocaleString("en-GB", { timeZone: TZ, hour: "2-digit", hour12: false }));
-    if (!stillLive && ((fresh.x.huntsLeft || 0) <= 0 || h !== settings.huntFrom)) break;
-    await huntOnce(fresh.x, fresh.now);
+  if (!manual && !live && hour !== settings.huntFrom) return; // chỉ săn trong khung giờ đã chọn
+  if (!live && (x.huntsLeft || 0) <= 0) {
+    if (manual) log("[SĂN] Hết lượt săn hôm nay.");
+    return;
+  }
+  if (!manual && settings.dryRun) return log(`[DỰ ĐỊNH] [SĂN] Săn ${name("beasts", pickBeast(x) ?? "?")} (còn ${x.huntsLeft} lượt).`);
+  if (huntBusy) return;
+  huntBusy = true;
+  try {
+    if (manual) log(`[SĂN] Bấm Săn ngay: đánh liền ${live ? "trận đang dở + " : ""}${x.huntsLeft} lượt.`);
+    // Đánh liền hết lượt (tự động: trong khung giờ)
+    for (let i = 0; i < 20 && !stopping && !settings.paused && (manual || settings.tasks.hunt); i += 1) {
+      const fresh = i === 0 ? { now, x } : await getState();
+      const stillLive = fresh.x.hunt && fresh.now < fresh.x.hunt.fleeAt;
+      const h = Number(new Date(fresh.now).toLocaleString("en-GB", { timeZone: TZ, hour: "2-digit", hour12: false }));
+      if (!stillLive && ((fresh.x.huntsLeft || 0) <= 0 || (!manual && h !== settings.huntFrom))) break;
+      await huntOnce(fresh.x, fresh.now);
+    }
+  } finally {
+    huntBusy = false;
   }
 }
 
@@ -742,6 +757,13 @@ async function startPanel() {
               .run(action === "siegeNow" ? { reason: "bấm Phá ngay" } : { doBreak: false, reason: "bấm Trộm ngay" })
               .catch((error) => log(`[LỖI] ${action}: ${error.message}`));
             return send(res, 200, { ok: true, msg: action === "siegeNow" ? "Đang phá + trộm… xem Nhật ký" : "Đang trộm… xem Nhật ký" });
+          }
+          if (action === "huntNow") {
+            if (huntBusy) return send(res, 200, { ok: false, msg: "Đang săn rồi" });
+            getState()
+              .then(({ x, now }) => doHunt(x, now, true))
+              .catch((error) => log(`[LỖI] [SĂN] ${error.message}`));
+            return send(res, 200, { ok: true, msg: "Đang săn… xem Nhật ký" });
           }
           const make = MANUAL_ACTIONS[action];
           if (!make) return send(res, 400, { error: "Thao tác không hợp lệ" });
