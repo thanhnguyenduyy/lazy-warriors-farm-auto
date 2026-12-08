@@ -47,6 +47,7 @@ const settings = {
     field: on("TASK_FIELD"), // Linh điền: thu hết + gieo hết
     furnace: on("TASK_FURNACE"), // Mở lò + luyện đan
     trek: on("TASK_TREK"), // Tầm bảo
+    zoo: on("TASK_ZOO"), // Thú viên: thu sản vật + cho ăn
     boss: on("TASK_BOSS"), // Boss Tiên giới 20:30
     sboss: on("TASK_SBOSS"), // Boss tông 21:00 (không uống đan)
     hunt: on("TASK_HUNT", false), // Săn yêu thú — mặc định TẮT
@@ -261,6 +262,29 @@ async function doFurnace(x, now) {
   await act({ type: "xianBrew", pill: pillId }, `Luyện ${pill.name}${note}`);
 }
 
+let zooWarn = "";
+/** Thú viên: chuồng xong -> Thu hết; chuồng trống (đói) -> Cho ăn hết (nếu đủ thức ăn); ổ ấp nở -> nhận */
+async function doZoo(x, now) {
+  if (!x.zoo || !x.pets?.length) return;
+  const ripe = x.pets.filter((p) => p.readyAt != null && now >= p.readyAt);
+  if (ripe.length) {
+    const ok = await act({ type: "xianPetTakeAll" }, `Thú viên: thu ${ripe.map((p) => name("pets", p.id)).join(", ")}`);
+    if (ok) ({ x, now } = await getState());
+  }
+  if (x.nest?.hatchAt && now >= x.nest.hatchAt) {
+    const ok = await act({ type: "xianNestTake" }, "Thú viên: nhận thú vừa nở");
+    if (ok) ({ x, now } = await getState());
+  }
+  const idle = x.pets.filter((p) => p.readyAt == null);
+  if (!idle.length) return void (zooWarn = "");
+  const lack = idle.filter((p) => !Object.entries(X().pets[p.id]?.feed || {}).every(([k, n]) => (x.bag[k] || 0) >= n));
+  const fed = idle.filter((p) => !lack.includes(p));
+  if (fed.length) await act({ type: "xianFeedAll" }, `Thú viên: cho ăn ${fed.map((p) => name("pets", p.id)).join(", ")}`);
+  const warn = lack.map((p) => `${name("pets", p.id)} (cần ${Object.entries(X().pets[p.id]?.feed || {}).map(([k, n]) => `${n} ${X().mats?.[k]?.name ?? X().herbs?.[k]?.name ?? k} — có ${x.bag[k] || 0}`).join(", ")})`).join("; ");
+  if (warn && warn !== zooWarn) log(`[BOT] Thú viên: thiếu thức ăn cho ${warn}.`);
+  zooWarn = warn;
+}
+
 async function doTrek(x, now) {
   let away = Boolean(x.trek);
   if (x.trek && now >= x.trek.readyAt) {
@@ -404,6 +428,12 @@ function summarize(x, now) {
     })(),
     bag: x.bag,
     huntsLeft: x.huntsLeft,
+    zoo: x.zoo && x.pets?.length ? {
+      n: x.pets.length,
+      ripe: x.pets.filter((p) => p.readyAt != null && now >= p.readyAt).length,
+      hungry: x.pets.filter((p) => p.readyAt == null).length,
+      next: Math.min(...x.pets.filter((p) => p.readyAt != null).map((p) => p.readyAt), Infinity),
+    } : null,
     healPills: pillCount(x, HEAL_PILL),
     qiLeft: x.qiLeft,
     phu: x.bag?.pha_tran_phu || 0,
@@ -439,6 +469,7 @@ async function xianRound(readOnly = false) {
     ["field", doField],
     ["furnace", doFurnace],
     ["trek", doTrek],
+    ["zoo", doZoo],
     ["hunt", doHunt],
   ];
   for (const [key, fn] of tasks) {

@@ -190,7 +190,7 @@
   const opt = (list, value, extra = []) => [...extra, ...list].map((o) => `<option value="${esc(o.id)}" ${o.locked ? "disabled" : ""} ${o.id === value ? "selected" : ""}>${esc(o.name)}${o.locked ? " 🔒" : ""}</option>`).join("");
   const AUTO = { id: "auto", name: "Tự động" }, OFF = { id: "off", name: "Tắt" };
   const EL = { kim: "Kim", moc: "Mộc", thuy: "Thủy", hoa: "Hỏa", tho: "Thổ" };
-  const XTASKS = { collect: "Thu tu vi", field: "Linh điền (thu + gieo)", furnace: "Lò đan (mở + luyện)", trek: "Tầm bảo", boss: "Boss Tiên giới 20:30 (có uống Hồi Xuân Đan)", sboss: "Boss tông 21:00 (không uống đan)", hunt: "Săn yêu thú (thử nghiệm)", };
+  const XTASKS = { collect: "Thu tu vi", field: "Linh điền (thu + gieo)", furnace: "Lò đan (mở + luyện)", trek: "Tầm bảo", zoo: "Thú viên (thu + cho ăn)", boss: "Boss Tiên giới 20:30 (có uống Hồi Xuân Đan)", sboss: "Boss tông 21:00 (không uống đan)", hunt: "Săn yêu thú (thử nghiệm)", };
   let S = null, built = {}, filter = "TIÊN GIỚI", L = null;
   const FILTERS = [["TIÊN GIỚI", "☯ Tiên giới"], ["LÀM", "✓ Đã làm"], ["LỖI", "⚠ Lỗi"], ["BOSS", "Boss"], ["TRỘM", "Trộm"], ["PHÁ TRẬN", "Phá"], ["SĂN", "Săn"], ["HẠ GIỚI", "Hạ Giới"]];
   const lineClass = (m) => /LỖI|lỗi/.test(m) ? "err" : /BOSS/.test(m) ? "boss" : /TRỘM|PHÁ TRẬN|SĂN/.test(m) ? "loot" : /\[LÀM\]/.test(m) ? "ok" : "";
@@ -244,6 +244,7 @@
       stat("Lò đan", x.furnace ? `${esc(x.furnace.name)} · ${hm(x.furnace.readyAt, x.now)}` : "Nghỉ"),
       stat("Tầm bảo", x.trek ? `${esc(x.trek.name)} · ${hm(x.trek.readyAt, x.now)}` : "Chưa đi"),
       stat("Vũ khí", esc(x.weapon)),
+      stat("Thú viên", !x.zoo ? "–" : x.zoo.ripe ? `${x.zoo.ripe} chuồng XONG` : x.zoo.hungry ? `${x.zoo.hungry} con đói` : `thu ${hm(x.zoo.next)}`),
       stat("Lượt săn", `${x.huntsLeft ?? "–"}/${x.huntPerDay ?? 10} · ${st.tasks.hunt ? `lúc ${String(st.huntFrom).padStart(2, "0")}:00` : "tắt"}`),
     ].join("") : stat("Trạng thái", "Đang tải…");
     const sg = s.siege || {};
