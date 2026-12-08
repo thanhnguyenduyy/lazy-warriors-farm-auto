@@ -113,10 +113,12 @@ const isStatusLine = (m) => /^\[TRẠNG THÁI\]|^\[HẠ GIỚI\] cấp /.test(m)
 function logsFor({ f, all }) {
   const pick = dayVN(Date.now());
   let lines = logs.filter((l) => dayVN(l.t) === pick);
-  const counts = Object.fromEntries(LOG_CATS.map((c) => [c, lines.filter((l) => l.m.includes(c)).length]));
+  const isXian = (m) => !m.includes("[HẠ GIỚI]");
+  const match = (m, c) => (c === "TIÊN GIỚI" ? isXian(m) : m.includes(c));
+  const counts = Object.fromEntries(["TIÊN GIỚI", ...LOG_CATS].map((c) => [c, lines.filter((l) => !isStatusLine(l.m) && match(l.m, c)).length]));
   const statusLines = lines.filter((l) => isStatusLine(l.m)).length;
   if (!all) lines = lines.filter((l) => !isStatusLine(l.m));
-  if (f) lines = lines.filter((l) => l.m.includes(f));
+  lines = lines.filter((l) => match(l.m, f || "TIÊN GIỚI"));
   return {
     day: pick,
     counts,

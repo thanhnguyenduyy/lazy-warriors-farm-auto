@@ -191,14 +191,14 @@
   const AUTO = { id: "auto", name: "Tự động" }, OFF = { id: "off", name: "Tắt" };
   const EL = { kim: "Kim", moc: "Mộc", thuy: "Thủy", hoa: "Hỏa", tho: "Thổ" };
   const XTASKS = { collect: "Thu tu vi", field: "Linh điền (thu + gieo)", furnace: "Lò đan (mở + luyện)", trek: "Tầm bảo", boss: "Boss Tiên giới 20:30 (có uống Hồi Xuân Đan)", sboss: "Boss tông 21:00 (không uống đan)", hunt: "Săn yêu thú (thử nghiệm)", };
-  let S = null, built = {}, filter = "", L = null;
-  const FILTERS = [["", "Tất cả"], ["LÀM", "✓ Đã làm"], ["LỖI", "⚠ Lỗi"], ["BOSS", "Boss"], ["TRỘM", "Trộm"], ["PHÁ TRẬN", "Phá"], ["SĂN", "Săn"], ["HẠ GIỚI", "Hạ Giới"]];
+  let S = null, built = {}, filter = "TIÊN GIỚI", L = null;
+  const FILTERS = [["TIÊN GIỚI", "☯ Tiên giới"], ["LÀM", "✓ Đã làm"], ["LỖI", "⚠ Lỗi"], ["BOSS", "Boss"], ["TRỘM", "Trộm"], ["PHÁ TRẬN", "Phá"], ["SĂN", "Săn"], ["HẠ GIỚI", "Hạ Giới"]];
   const lineClass = (m) => /LỖI|lỗi/.test(m) ? "err" : /BOSS/.test(m) ? "boss" : /TRỘM|PHÁ TRẬN|SĂN/.test(m) ? "loot" : /\[LÀM\]/.test(m) ? "ok" : "";
   async function loadLogs() {
     if (!$("#tab-log").classList.contains("on")) return;
     const q = new URLSearchParams({ f: filter, all: $("#showStatus").checked ? "1" : "" });
     try { L = await (await fetch("/logs?" + q)).json(); } catch (e) { return; }
-    $("#filters").innerHTML = FILTERS.map(([k, l]) => `<button data-f="${k}" class="${k === filter ? "on" : ""}">${l}${k && L.counts[k] ? ` <small>${L.counts[k]}</small>` : ""}</button>`).join("");
+    $("#filters").innerHTML = FILTERS.map(([k, l]) => `<button data-f="${k}" class="${k === filter ? "on" : ""}">${l}${L.counts[k] ? ` <small>${L.counts[k]}</small>` : ""}</button>`).join("");
     $("#stCount").textContent = L.statusLines ? `(${L.statusLines} dòng)` : "";
     $("#logInfo").textContent = `Hôm nay (${L.day.split("-").reverse().join("/")}) · ${L.total} dòng · mới nhất ở trên`;
     const keep = $("#logs").scrollTop;
