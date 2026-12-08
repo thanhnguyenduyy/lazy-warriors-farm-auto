@@ -96,12 +96,37 @@ if (!USERNAME || !PASSWORD) {
 }
 
 // ---------- Log ----------
+// Nhật ký trong bộ nhớ: { t, m } — giữ 8000 dòng (vài ngày), mất khi deploy lại
 export const logs = [];
+const LOG_MAX = 8000;
+const fmtTime = (t) => new Date(t).toLocaleString("vi-VN", { timeZone: TZ });
+const dayVN = (t) => new Date(t).toLocaleDateString("en-CA", { timeZone: TZ }); // YYYY-MM-DD
 function log(message) {
-  const line = `${new Date().toLocaleString("vi-VN", { timeZone: TZ })} ${message}`;
-  console.log(line);
-  logs.push(line);
-  if (logs.length > 500) logs.splice(0, logs.length - 500);
+  const t = Date.now();
+  console.log(`${fmtTime(t)} ${message}`);
+  logs.push({ t, m: message });
+  if (logs.length > LOG_MAX) logs.splice(0, logs.length - LOG_MAX);
+}
+const LOG_CATS = ["LÀM", "LỖI", "BOSS", "TRỘM", "PHÁ TRẬN", "SĂN", "HẠ GIỚI"];
+const isStatusLine = (m) => /^\[TRẠNG THÁI\]|^\[HẠ GIỚI\] cấp /.test(m); // dòng tóm tắt lặp mỗi lượt
+/** Nhật ký theo ngày (giờ VN), mới nhất trước */
+function logsFor({ day, f, all }) {
+  const days = {};
+  for (const l of logs) days[dayVN(l.t)] = (days[dayVN(l.t)] || 0) + 1;
+  const pick = day && days[day] ? day : dayVN(Date.now());
+  let lines = logs.filter((l) => dayVN(l.t) === pick);
+  const counts = Object.fromEntries(LOG_CATS.map((c) => [c, lines.filter((l) => l.m.includes(c)).length]));
+  const statusLines = lines.filter((l) => isStatusLine(l.m)).length;
+  if (!all) lines = lines.filter((l) => !isStatusLine(l.m));
+  if (f) lines = lines.filter((l) => l.m.includes(f));
+  return {
+    day: pick,
+    days: Object.entries(days).sort((a, b) => (a[0] < b[0] ? 1 : -1)),
+    counts,
+    statusLines,
+    total: lines.length,
+    lines: lines.slice(-2000).reverse().map((l) => [l.t, l.m]),
+  };
 }
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -732,8 +757,12 @@ async function startPanel() {
             status: { ...status, lower: lower.summary(), siege: siege.summary() },
             choices: { ...choices(), lower: lower.choices() },
             lowerTasks: LOWER_TASKS,
-            logs: logs.slice(-250),
+            logs: logs.slice(-15).map((l) => `${fmtTime(l.t)} ${l.m}`),
           });
+        }
+        if (req.method === "GET" && url.pathname === "/logs") {
+          const q = url.searchParams;
+          return send(res, 200, logsFor({ day: q.get("day") || "", f: q.get("f") || "", all: q.get("all") === "1" }));
         }
         if (req.method === "POST" && url.pathname === "/settings") {
           const body = await readJson(req);

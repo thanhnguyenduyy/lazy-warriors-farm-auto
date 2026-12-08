@@ -45,7 +45,11 @@
   .btns { display:grid; grid-template-columns:1fr 1fr; gap:6px; margin-top:8px; }
   .chips { display:flex; gap:6px; flex-wrap:wrap; margin-bottom:8px; }
   .chips button { padding:5px 10px; font-size:13px; } .chips button.on { background:var(--acc); border-color:var(--acc); }
-  #logs { font:12px/1.5 ui-monospace,Menlo,monospace; white-space:pre-wrap; max-height:70vh; overflow:auto; background:#0d0e13; border-radius:8px; padding:8px; }
+  #logs { font:12px/1.5 ui-monospace,Menlo,monospace; max-height:70vh; overflow:auto; background:#0d0e13; border-radius:8px; padding:6px 8px; }
+  #logs .ll { padding:3px 0; border-bottom:1px solid #1c1e27; white-space:pre-wrap; word-break:break-word; }
+  #logs .lt { color:#7d8596; margin-right:6px; }
+  #logs .ll.err { color:#ff8a8a; } #logs .ll.ok { color:#9be7a6; } #logs .ll.boss { color:#c9a7ff; } #logs .ll.loot { color:#ffc874; }
+  #logs .day { color:#7d8596; text-align:center; padding:4px 0; }
   .guide h3 { margin:14px 0 4px; font-size:15px; } .guide h3:first-child { margin-top:0; }
   .guide li { color:#cfd0dc; margin:3px 0; } .guide ul { padding-left:18px; margin:4px 0; }
   .muted { color:var(--muted); font-size:13px; margin:4px 0; }
@@ -125,15 +129,10 @@
   <!-- NHẬT KÝ -->
   <section id="tab-log">
     <div class="card">
-      <div class="chips" id="filters">
-        <button data-f="" class="on">Tất cả</button>
-        <button data-f="LÀM">✓ Đã làm</button>
-        <button data-f="LỖI">⚠ Lỗi</button>
-        <button data-f="BOSS">Boss</button>
-        <button data-f="TRỘM">Trộm</button>
-        <button data-f="PHÁ TRẬN">Phá</button>
-        <button data-f="HẠ GIỚI">Hạ Giới</button>
-      </div>
+      <div class="chips" id="days"></div>
+      <div class="chips" id="filters"></div>
+      <label class="sw">Hiện cả dòng trạng thái lặp lại <small class="muted" id="stCount"></small> <input type="checkbox" id="showStatus"></label>
+      <p class="muted" id="logInfo" style="margin:4px 0"></p>
       <div id="logs"></div>
     </div>
   </section>
@@ -193,12 +192,37 @@
   const AUTO = { id: "auto", name: "Tự động" }, OFF = { id: "off", name: "Tắt" };
   const EL = { kim: "Kim", moc: "Mộc", thuy: "Thủy", hoa: "Hỏa", tho: "Thổ" };
   const XTASKS = { collect: "Thu tu vi", field: "Linh điền (thu + gieo)", furnace: "Lò đan (mở + luyện)", trek: "Tầm bảo", boss: "Boss Tiên giới 20:30 (có uống Hồi Xuân Đan)", sboss: "Boss tông 21:00 (không uống đan)", hunt: "Săn yêu thú (thử nghiệm)", };
-  let S = null, built = {}, filter = "";
+  let S = null, built = {}, filter = "", logDay = "", L = null;
+  const FILTERS = [["", "Tất cả"], ["LÀM", "✓ Đã làm"], ["LỖI", "⚠ Lỗi"], ["BOSS", "Boss"], ["TRỘM", "Trộm"], ["PHÁ TRẬN", "Phá"], ["SĂN", "Săn"], ["HẠ GIỚI", "Hạ Giới"]];
+  const dayLabel = (d) => {
+    const vn = (t) => new Date(t).toLocaleDateString("en-CA", { timeZone: "Asia/Ho_Chi_Minh" });
+    if (d === vn(Date.now())) return "Hôm nay";
+    if (d === vn(Date.now() - 864e5)) return "Hôm qua";
+    const [y, m, dd] = d.split("-"); return `${dd}/${m}`;
+  };
+  const lineClass = (m) => /LỖI|lỗi/.test(m) ? "err" : /BOSS/.test(m) ? "boss" : /TRỘM|PHÁ TRẬN|SĂN/.test(m) ? "loot" : /\[LÀM\]/.test(m) ? "ok" : "";
+  async function loadLogs() {
+    if (!$("#tab-log").classList.contains("on")) return;
+    const q = new URLSearchParams({ day: logDay, f: filter, all: $("#showStatus").checked ? "1" : "" });
+    try { L = await (await fetch("/logs?" + q)).json(); } catch (e) { return; }
+    logDay = L.day;
+    $("#days").innerHTML = L.days.map(([d, n]) => `<button data-day="${d}" class="${d === L.day ? "on" : ""}">${dayLabel(d)} <small>${n}</small></button>`).join("");
+    $("#filters").innerHTML = FILTERS.map(([k, l]) => `<button data-f="${k}" class="${k === filter ? "on" : ""}">${l}${k && L.counts[k] ? ` <small>${L.counts[k]}</small>` : ""}</button>`).join("");
+    $("#stCount").textContent = L.statusLines ? `(${L.statusLines} dòng)` : "";
+    $("#logInfo").textContent = `${dayLabel(L.day)} · ${L.total} dòng · mới nhất ở trên`;
+    const keep = $("#logs").scrollTop;
+    $("#logs").innerHTML = L.lines.length ? L.lines.map(([t, m]) => `<div class="ll ${lineClass(m)}"><span class="lt">${new Date(t).toLocaleTimeString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh" })}</span>${esc(m)}</div>`).join("") : '<div class="day">(không có dòng nào)</div>';
+    $("#logs").scrollTop = keep;
+  }
+  $("#days").onclick = (e) => { const b = e.target.closest("[data-day]"); if (b) { logDay = b.dataset.day; $("#logs").scrollTop = 0; loadLogs(); } };
+  $("#filters").onclick = (e) => { const b = e.target.closest("[data-f]"); if (b) { filter = b.dataset.f; $("#logs").scrollTop = 0; loadLogs(); } };
+  $("#showStatus").onchange = () => loadLogs();
 
   function showTab(t) {
     for (const b of $$("nav button")) b.classList.toggle("on", b.dataset.tab === t);
     for (const s of $$("section")) s.classList.toggle("on", s.id === "tab-" + t);
     localStorage.tab = t;
+    if (t === "log") loadLogs();
   }
   for (const b of $$("nav button")) b.onclick = () => showTab(b.dataset.tab);
   showTab(localStorage.tab || "xian");
@@ -319,11 +343,6 @@
         lc.machines.map((m) => row(esc(m.name), `<select data-machine="${m.kind}">${opt(m.recipes, m.value, [AUTO, OFF])}</select>`)).join(""));
     }
 
-    // ---- Nhật ký ----
-    const box = $("#logs");
-    const atBottom = box.scrollTop + box.clientHeight >= box.scrollHeight - 30;
-    box.textContent = S.logs.filter((l) => !filter || l.includes(filter)).join("\n") || "(trống)";
-    if (atBottom) box.scrollTop = box.scrollHeight;
   }
 
   async function refresh() {
@@ -337,12 +356,6 @@
     save({ dryRun: !S.settings.dryRun });
   };
   $("#run").onclick = async () => { await post("/run"); toast("Đang chạy 1 lượt…"); setTimeout(refresh, 4000); };
-  for (const f of $$("#filters button")) f.onclick = () => {
-    filter = f.dataset.f;
-    for (const g of $$("#filters button")) g.classList.toggle("on", g === f);
-    render();
-    $("#logs").scrollTop = $("#logs").scrollHeight;
-  };
   for (const btn of $$("[data-act]")) btn.onclick = async () => {
     if (btn.dataset.act === "break" && !confirm("Đột phá ngay?")) return;
     btn.disabled = true;
@@ -374,6 +387,7 @@
 
   refresh();
   setInterval(refresh, 5000);
+  setInterval(loadLogs, 5000);
 </script>
 </body>
 </html>
