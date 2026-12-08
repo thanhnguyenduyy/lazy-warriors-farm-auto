@@ -145,6 +145,7 @@
         <li><b>Mỗi phút</b> kiểm tra 1 lượt: cái nào xong thì thu, chỗ nào trống thì làm tiếp.</li>
         <li><b>Boss tông 21:00</b>: đánh như Boss Tiên giới (đổi vũ khí khắc hệ, ~1 giây/đòn) nhưng <b>không uống đan</b> (bot tắt "Tự uống" trước trận).</li>
         <li><b>Boss 20:30</b>: tự đổi vũ khí khắc hệ, đánh ~1 giây/đòn tới khi boss bị hạ / 21:00 (tạm ngưng việc khác). <b>Đừng bật AUTO trên trang game cùng lúc</b> — chung 1 hồi chiêu nên không thêm đòn nào. Bot bật "Tự uống" Hồi Xuân Đan (HP &lt; 50%) và luyện bù cho đủ số viên chọn ở Tùy chọn (lò ưu tiên luyện Hồi Xuân trước Tụ Khí khi thiếu).</li>
+        <li><b>Bí cảnh</b> (mặc định tắt): mỗi ngày vào 1 lượt MIỄN PHÍ (không dùng Truyền Tống Phù). Game tính trọn các tầng trong 1 lần bấm nên không đổi vũ khí giữa tầng được — bot cầm sẵn vũ khí khắc hệ tầng bị chặn ở lượt trước, vào xong cầm lại vũ khí cũ, ghi kết quả vào Nhật ký.</li>
         <li><b>Phá trận</b> (2 công tắc, mặc định tắt; tự động 05:00–24:00): nghe chat thế giới ~3 giây/lần (10 giây khi đang đánh boss) — ai bị phản phệ ở động phủ nào thì xem ngay và phá liền nếu đủ điều kiện (không chờ giờ chín, vì người khác đang đánh); quét cả bảng mỗi 30 giây. Trận độ bền ≤ 2 đòn thường thì phá; ≤ 2 đòn có phù thì đốt 1 Phá Trận Phù rồi phá (hết phù thì chỉ phá ≤ 2 đòn thường). Phá chủ yếu để lấy cống hiến (phá ngay); riêng động phủ đã biết giờ chín (xem Lịch ruộng chín) và chín trong 3 giờ tới thì giữ lại, phá trước giờ chín ~8 phút (trận mở 10 phút nên lúc chín trận vẫn mở; phá sớm để giành trước người khác) — vừa có cống hiến vừa trộm. Ruộng chín ngay sau lúc trận đóng thì hẹn phá lại đúng lúc trận đóng. Linh lực ít: không tiêu 2 linh lực cuối vào phá lấy cống hiến khi có động phủ sắp chín trong 1 giờ tới. Phá xong trộm các ô chín theo cặp (2 ô cùng lúc đúng giờ chín, cặp sau cách 1 giây); ô sắp chín trong 10 phút trận mở thì hẹn giờ trộm. Hết linh lực / trọng thương thì chỉ trộm. Mỗi đòn 10% bị phản phệ.</li>
         <li><b>⚔ Phá ngay / 🤲 Trộm ngay</b>: làm liền, không cần giờ, kết quả xem Nhật ký (lọc "Phá/Trộm").</li>
         <li><b>Săn yêu thú</b> (mặc định tắt): chỉ săn lúc <b>8:00 sáng</b> — đánh liền hết lượt trong ngày rồi nghỉ; đổi vũ khí khắc hệ; không uống đan, không bỏ chạy. Đổi giờ trong Tùy chọn.</li>
@@ -190,7 +191,7 @@
   const opt = (list, value, extra = []) => [...extra, ...list].map((o) => `<option value="${esc(o.id)}" ${o.locked ? "disabled" : ""} ${o.id === value ? "selected" : ""}>${esc(o.name)}${o.locked ? " 🔒" : ""}</option>`).join("");
   const AUTO = { id: "auto", name: "Tự động" }, OFF = { id: "off", name: "Tắt" };
   const EL = { kim: "Kim", moc: "Mộc", thuy: "Thủy", hoa: "Hỏa", tho: "Thổ" };
-  const XTASKS = { collect: "Thu tu vi", field: "Linh điền (thu + gieo)", furnace: "Lò đan (mở + luyện)", trek: "Tầm bảo", zoo: "Thú viên (thu + cho ăn)", boss: "Boss Tiên giới 20:30 (có uống Hồi Xuân Đan)", sboss: "Boss tông 21:00 (không uống đan)", hunt: "Săn yêu thú (thử nghiệm)", };
+  const XTASKS = { collect: "Thu tu vi", field: "Linh điền (thu + gieo)", furnace: "Lò đan (mở + luyện)", trek: "Tầm bảo", zoo: "Thú viên (thu + cho ăn)", secret: "Bí cảnh (vào lượt miễn phí mỗi ngày)", boss: "Boss Tiên giới 20:30 (có uống Hồi Xuân Đan)", sboss: "Boss tông 21:00 (không uống đan)", hunt: "Săn yêu thú (thử nghiệm)", };
   let S = null, built = {}, filter = "TIÊN GIỚI", L = null;
   const FILTERS = [["TIÊN GIỚI", "☯ Tiên giới"], ["LÀM", "✓ Đã làm"], ["LỖI", "⚠ Lỗi"], ["BOSS", "Boss"], ["TRỘM", "Trộm"], ["PHÁ TRẬN", "Phá"], ["SĂN", "Săn"], ["HẠ GIỚI", "Hạ Giới"]];
   const lineClass = (m) => /LỖI|lỗi/.test(m) ? "err" : /BOSS/.test(m) ? "boss" : /TRỘM|PHÁ TRẬN|SĂN/.test(m) ? "loot" : /\[LÀM\]/.test(m) ? "ok" : "";
@@ -244,6 +245,7 @@
       stat("Lò đan", x.furnace ? `${esc(x.furnace.name)} · ${hm(x.furnace.readyAt, x.now)}` : "Nghỉ"),
       stat("Tầm bảo", x.trek ? `${esc(x.trek.name)} · ${hm(x.trek.readyAt, x.now)}` : "Chưa đi"),
       stat("Vũ khí", esc(x.weapon)),
+      stat("Bí cảnh", !x.secret?.length ? "–" : x.secret.map((s) => `${s.name}: ${s.free ? "còn lượt miễn phí" : "đã vào"}${s.reached != null ? ` · qua ${s.reached}/${s.floors} tầng` : ""}`).join(" · ")),
       stat("Thú viên", !x.zoo ? "–" : x.zoo.ripe ? `${x.zoo.ripe} chuồng XONG` : x.zoo.hungry ? `${x.zoo.hungry} con đói` : `thu ${hm(x.zoo.next)}`),
       stat("Lượt săn", `${x.huntsLeft ?? "–"}/${x.huntPerDay ?? 10} · ${st.tasks.hunt ? `lúc ${String(st.huntFrom).padStart(2, "0")}:00` : "tắt"}`),
     ].join("") : stat("Trạng thái", "Đang tải…");
