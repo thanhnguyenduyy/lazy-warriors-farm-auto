@@ -15,7 +15,9 @@ const HOLD_MS = 3 * 3600_000;
 const LEAD_MS = 8 * 60_000;
 const RESERVE_MS = 60 * 60_000;
 const RESERVE_QI = 2;
-const STEAL_GAP_MS = 1_000; // trộm 2 ô cùng lúc, cặp sau cách 1 giây
+// Trộm 2 ô cùng lúc, cặp sau cách ngẫu nhiên 0,8–1,6 giây; cặp đầu (hẹn giờ) trễ ngẫu nhiên 0,1–0,5 giây sau giờ chín
+const stealGap = () => 800 + Math.floor(Math.random() * 800);
+const firstDelay = () => 100 + Math.floor(Math.random() * 400);
 const CHAT_MS = 3_000; // đọc chat thế giới mỗi 3 giây (10 giây khi đang đánh boss)
 const BACKLASH_RE = /⚡\s*(.+?) phá trận động phủ của (.+?), bị Hộ sơn trận phản phệ/;
 
@@ -119,7 +121,7 @@ export function createSiege({ api, log, settings, getState, name, sleep, inWindo
     };
     let n = 0;
     for (let i = 0; i < items.length; i += 2) {
-      if (i) await sleep(STEAL_GAP_MS);
+      if (i) await sleep(stealGap());
       const pair = items.slice(i, i + 2);
       const results = await Promise.allSettled(pair.map(([plot]) => stealOne(plot)));
       results.forEach((r, j) => {
@@ -140,7 +142,7 @@ export function createSiege({ api, log, settings, getState, name, sleep, inWindo
     if (!fresh.length) return;
     const keys = fresh.map(([plot]) => `${p.id}:${plot}:${readyAt}`);
     keys.forEach((k) => scheduled.add(k));
-    const wait = readyAt - clockOff - Date.now() + 80;
+    const wait = readyAt - clockOff - Date.now() + firstDelay();
     const t = (ms) => new Date(ms).toLocaleTimeString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh" });
     log(`[TRỘM] Hẹn trộm ${p.name} ô ${fresh.map(([plot]) => plot + 1).join(", ")} (${herbName(fresh[0][1].herb)}) lúc ${t(readyAt)} (trận mở tới ${t(openUntil)}).`);
     setTimeout(() => {
