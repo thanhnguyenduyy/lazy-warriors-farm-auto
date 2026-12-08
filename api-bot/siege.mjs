@@ -1,120 +1,294 @@
-// Phá trận (Hộ sơn trận) + trộm linh dược ở động phủ người khác trên bảng xếp hạng.
-// - Phá: trận đóng, không bị chặn, độ bền ≤ ngưỡng, đủ linh lực để phá vỡ → đánh tới vỡ (không dùng Phá Trận Phù).
-// - Trộm: động phủ đang mở trận → trộm mọi ô đã chín, chưa trộm, còn phần.
-// - Đang trọng thương thì không phá (server cũng chặn).
+// Phá trận (Hộ sơn trận) + trộm linh dược ở động phủ người khác — bản 2 (08/12/2026).
+//
+// Phát hiện:  - nghe chat thế giới (~10 giây/lần): "X phá trận động phủ của Y, bị ... phản phệ" -> xem ngay động phủ Y
+//             - quét toàn bộ bảng xếp hạng song song (mỗi settings.siegeEvery giây)
+// Phá (kiểu "two", mặc định): độ bền ≤ 2 đòn thường; nếu không, đốt Phá Trận Phù (×1,5) khi độ bền ≤ 2 đòn có phù.
+//     (kiểu "fixed": độ bền ≤ settings.siegeMaxHp, không dùng phù — như bản cũ)
+// Trộm: phá xong trộm liền mọi ô chín cùng lúc; động phủ đang mở -> trộm cùng lúc; ô sắp chín trước khi trận đóng -> hẹn giờ trộm.
+// Linh điền người khác chỉ thấy khi trận đang mở -> ghi lại "lần thấy gần nhất" để xem trên trang điều khiển.
 
-export function createSiege({ api, log, settings, getState, name, sleep }) {
-  let busy = false;
+const BACKLASH_RE = /⚡\s*(.+?) phá trận động phủ của (.+?), bị Hộ sơn trận phản phệ/;
 
-  const caveOf = async (id) => api("GET", `/api/farm/xian/cave/${id}`);
-  const send = (id, body) => api("POST", `/api/farm/xian/cave/${id}`, body);
+export function createSiege({ api, log, settings, getState, name, sleep, inWindow }) {
+  let chain = Promise.resolve();
+  /** Mọi thao tác phá / trộm chạy lần lượt (chat, quét, hẹn giờ, bấm tay không giẫm nhau) */
+  const exclusive = (fn) => {
+    const p = chain.then(fn, fn);
+    chain = p.catch(() => {});
+    return p;
+  };
+  let manualBusy = false;
+  let top = [];
+  let topAt = 0;
+  let lastChatId = null;
+  let nextChat = 0;
+  let nextScan = 0;
+  let clockOff = 0; // giờ server − giờ máy
+  const scheduled = new Set(); // "id:plot:readyAt"
+  const seen = {}; // tên -> { at, openUntil, plots: [{ herb, readyAt }] }
+  const stats = { lastScan: 0, broke: 0, stolen: 0, chatHits: 0 };
+
+  const S = (catalog) => catalog.XIAN.siege;
   const isOpen = (a, now) => a.open && now < a.openUntil;
+  const hurtNow = (x, now) => Boolean(x.hurt && now < x.hurt.until);
+  const phuCount = (x, catalog) => x.bag?.[S(catalog).talisman.item] || 0;
+  const herbName = (id) => name("herbs", id);
 
-  async function targets() {
-    const { top } = await api("GET", "/api/farm/xian/top");
-    return top.filter((p) => !p.me);
+  async function refreshTop(force = false) {
+    if (!force && top.length && Date.now() - topAt < 5 * 60_000) return top;
+    const data = await api("GET", "/api/farm/xian/top");
+    top = (data.top || []).filter((p) => !p.me);
+    topAt = Date.now();
+    return top;
   }
 
-  /** Trộm mọi ô chín ở 1 động phủ đang mở. Trả về số ô đã trộm. */
-  async function stealCave(p, view) {
-    const { cave, now } = view;
-    if (cave.block || !isOpen(cave.array, now)) return 0;
-    let n = 0;
-    for (const [plot, f] of (cave.field || []).entries()) {
-      if (!f || now < f.readyAt || f.mine || f.full) continue;
-      try {
-        const data = await send(p.id, { type: "steal", plot });
-        n += 1;
-        log(`[TRỘM] ${p.name} ô ${plot + 1} (${name("herbs", f.herb)})${data.msg ? ` → ${data.msg}` : ""}`);
-      } catch (error) {
-        log(`[TRỘM] ${p.name} ô ${plot + 1} lỗi: ${error.message}`);
-        if (/hết|đóng|không/i.test(error.message)) break;
-      }
-      await sleep(400);
+  async function view(p) {
+    const v = await api("GET", `/api/farm/xian/cave/${p.id}`);
+    if (v.now) clockOff = v.now - Date.now();
+    const c = v.cave || {};
+    if (!c.hidden && Array.isArray(c.field)) {
+      seen[p.name] = {
+        at: v.now ?? Date.now(),
+        openUntil: c.array?.openUntil || 0,
+        plots: c.field.map((f) => (f ? { herb: f.herb, readyAt: f.readyAt, mine: f.mine, full: f.full } : null)),
+      };
     }
+    return { p, now: v.now ?? Date.now(), cave: c };
+  }
+
+  /** Cách phá 1 trận: { hits, burn, dmg } hoặc { skip } */
+  function planFor(v, x, catalog) {
+    const a = v.cave.array || {};
+    const T = S(catalog).talisman;
+    const base = Math.max(1, x.siegeDmg || 0);
+    const lit = x.talisman && x.talisman.owner === v.p.id && v.now < x.talisman.until;
+    const boosted = Math.round(base * T.mul);
+    if (settings.siegeMode === "fixed") {
+      if (a.hp > settings.siegeMaxHp) return { skip: `độ bền ${a.hp} > ${settings.siegeMaxHp}` };
+      const dmg = lit ? boosted : base;
+      return { hits: Math.ceil(a.hp / dmg), burn: false, dmg };
+    }
+    if (lit && a.hp <= 2 * boosted) return { hits: Math.ceil(a.hp / boosted), burn: false, dmg: boosted };
+    if (a.hp <= 2 * base) return { hits: Math.ceil(a.hp / base), burn: false, dmg: base };
+    if (a.hp <= 2 * boosted) {
+      if (!settings.siegeTalisman) return { skip: `độ bền ${a.hp} cần phù (đang tắt dùng phù)` };
+      if (phuCount(x, catalog) < 1) return { skip: `độ bền ${a.hp} cần phù — hết Phá Trận Phù` };
+      return { hits: Math.ceil(a.hp / boosted), burn: true, dmg: boosted };
+    }
+    return { skip: `độ bền ${a.hp} > 2 đòn` };
+  }
+
+  /** Trộm các ô chín (song song) + hẹn giờ các ô chín trước khi trận đóng */
+  async function stealOpen(v) {
+    const { p, cave, now } = v;
+    if (cave.block || !isOpen(cave.array || {}, now) || !Array.isArray(cave.field)) return 0;
+    const ripe = [];
+    for (const [plot, f] of cave.field.entries()) {
+      if (!f || f.mine || f.full) continue;
+      if (now >= f.readyAt) ripe.push([plot, f]);
+      else if (f.readyAt < cave.array.openUntil) schedule(p, plot, f, cave.array.openUntil);
+    }
+    if (!ripe.length) return 0;
+    const results = await Promise.allSettled(ripe.map(([plot]) => api("POST", `/api/farm/xian/cave/${p.id}`, { type: "steal", plot })));
+    let n = 0;
+    results.forEach((r, i) => {
+      const [plot, f] = ripe[i];
+      if (r.status === "fulfilled") {
+        n += 1;
+        log(`[TRỘM] ${p.name} ô ${plot + 1} (${herbName(f.herb)})${r.value?.msg ? ` → ${r.value.msg}` : ""}`);
+      } else log(`[TRỘM] ${p.name} ô ${plot + 1} lỗi: ${r.reason?.message}`);
+    });
+    stats.stolen += n;
     return n;
   }
 
-  /** Đánh tới khi vỡ. Trả về "broke" | "hurt" | "stop". */
-  async function breakCave(p, hp, cooldownMs) {
-    log(`[PHÁ TRẬN] Đánh ${p.name} (độ bền ${hp}).`);
-    for (let i = 0; i < 20; i += 1) {
+  function schedule(p, plot, f, openUntil) {
+    const key = `${p.id}:${plot}:${f.readyAt}`;
+    if (scheduled.has(key)) return;
+    scheduled.add(key);
+    const wait = f.readyAt - clockOff - Date.now() + 80;
+    log(`[TRỘM] Hẹn trộm ${p.name} ô ${plot + 1} (${herbName(f.herb)}) lúc ${new Date(f.readyAt).toLocaleTimeString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh" })} (trận mở tới ${new Date(openUntil).toLocaleTimeString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh" })}).`);
+    setTimeout(() => {
+      exclusive(async () => {
+        try {
+          const data = await api("POST", `/api/farm/xian/cave/${p.id}`, { type: "steal", plot });
+          stats.stolen += 1;
+          log(`[TRỘM] ${p.name} ô ${plot + 1} (${herbName(f.herb)}) đúng giờ chín${data.msg ? ` → ${data.msg}` : ""}`);
+        } catch (error) {
+          log(`[TRỘM] ${p.name} ô ${plot + 1} (hẹn giờ) lỗi: ${error.message}`);
+        }
+      }).finally(() => setTimeout(() => scheduled.delete(key), 60_000));
+    }, Math.max(0, wait));
+  }
+
+  /** Đốt phù (nếu cần) + đánh tới vỡ. Trả về "broke" | "hurt" | "stop" */
+  async function breakCave(v, plan, catalog) {
+    const { p } = v;
+    const cd = S(catalog).cooldownMs;
+    if (plan.burn) {
+      try {
+        const data = await api("POST", `/api/farm/xian/cave/${p.id}`, { type: "burn" });
+        log(`[PHÁ TRẬN] Đốt Phá Trận Phù ở ${p.name} (×${S(catalog).talisman.mul})${data.msg ? ` → ${data.msg}` : ""}`);
+      } catch (error) {
+        log(`[PHÁ TRẬN] Đốt phù ở ${p.name} lỗi: ${error.message} — bỏ qua trận này.`);
+        return "stop";
+      }
+    }
+    log(`[PHÁ TRẬN] Đánh ${p.name}: độ bền ${v.cave.array.hp}, ${plan.hits} đòn × ${plan.dmg}${plan.burn ? " (có phù)" : ""}.`);
+    let last = 0;
+    for (let i = 0; i < plan.hits + 4; i += 1) {
+      const wait = last + cd + 60 - Date.now();
+      if (wait > 0) await sleep(wait);
+      last = Date.now();
       let data;
       try {
-        data = await send(p.id, { type: "siege" });
+        data = await api("POST", `/api/farm/xian/cave/${p.id}`, { type: "siege" });
       } catch (error) {
         if (/hồi chiêu/i.test(error.message)) {
-          await sleep(300);
+          last = Date.now() - cd + 100;
           continue;
         }
         log(`[PHÁ TRẬN] ${p.name} lỗi: ${error.message}`);
         return "stop";
       }
       const hit = data.hit || {};
-      if (hit.hurt) {
-        log(`[PHÁ TRẬN] Bị phản phệ — trọng thương ${hit.hurt} phút. Dừng phá.`);
-        return "hurt";
-      }
       if (hit.broke) {
+        stats.broke += 1;
         log(`[PHÁ TRẬN] PHÁ VỠ trận ${p.name}!${data.msg ? ` ${data.msg}` : ""}`);
         return "broke";
       }
-      await sleep(cooldownMs + 150);
+      if (hit.hurt) {
+        log(`[PHÁ TRẬN] Bị phản phệ ở ${p.name} — trọng thương ${hit.hurt} phút. Dừng phá.`);
+        return "hurt";
+      }
     }
     return "stop";
   }
 
-  /**
-   * Quét bảng xếp hạng: phá trận ≤ ngưỡng (nếu doBreak) và trộm (nếu doSteal).
-   * manual = bấm tay (bỏ qua giờ tự động).
-   */
-  async function run({ doBreak = true, doSteal = true, reason = "tự động" } = {}) {
-    if (busy) return { msg: "Đang chạy lượt khác" };
-    busy = true;
-    let broke = 0;
+  /** Xem 1 động phủ đã có view: mở -> trộm; đóng + đủ điều kiện -> phá rồi trộm. */
+  async function handle(v, { doBreak, doSteal }) {
+    let { x, now, catalog } = await getState();
+    if (v.cave.block) return { stolen: 0, broke: false };
+    if (isOpen(v.cave.array || {}, v.now)) return { stolen: doSteal ? await stealOpen(v) : 0, broke: false };
+    if (!doBreak) return { stolen: 0, broke: false };
+    if (hurtNow(x, now)) return { stolen: 0, broke: false, why: "đang trọng thương" };
+    const plan = planFor(v, x, catalog);
+    if (plan.skip) return { stolen: 0, broke: false, why: plan.skip };
+    if ((x.qiLeft ?? 0) < plan.hits) return { stolen: 0, broke: false, why: `cần ${plan.hits} linh lực, còn ${x.qiLeft ?? 0}` };
+    const result = await breakCave(v, plan, catalog);
+    if (result !== "broke") return { stolen: 0, broke: false, hurt: result === "hurt" };
+    const after = await view(v.p); // trận vừa mở -> thấy Linh điền
+    return { stolen: await stealOpen(after), broke: true };
+  }
+
+  /** Quét toàn bộ (song song). manual = bấm nút: luôn ghi nhật ký tóm tắt. */
+  async function scan({ doBreak, doSteal, reason, manual = false }) {
+    const { x, now, catalog } = await getState();
+    const list = await refreshTop(manual);
+    const views = (await Promise.allSettled(list.map((p) => view(p)))).filter((r) => r.status === "fulfilled").map((r) => r.value);
+    stats.lastScan = Date.now();
+    const open = views.filter((v) => !v.cave.block && isOpen(v.cave.array || {}, v.now));
+    const closed = views
+      .filter((v) => !v.cave.block && !isOpen(v.cave.array || {}, v.now) && (v.cave.array?.hp ?? 0) > 0)
+      .map((v) => ({ v, plan: planFor(v, x, catalog) }))
+      .filter((c) => !c.plan.skip)
+      .sort((a, b) => a.plan.hits - b.plan.hits || a.plan.burn - b.plan.burn || a.v.cave.array.hp - b.v.cave.array.hp);
+    if (manual) {
+      log(`[PHÁ TRẬN] Quét ${views.length} động phủ (${reason}) · linh lực ${x.qiLeft ?? 0}/${x.stats?.mp ?? "?"} · ${x.siegeDmg}/đòn · ${phuCount(x, catalog)} phù${hurtNow(x, now) ? " · đang trọng thương" : ""} · ${open.length} đang mở · ${closed.length} trận đủ điều kiện phá.`);
+    }
     let stolen = 0;
-    try {
-      let { now, x, catalog } = await getState();
-      const S = catalog.XIAN.siege;
-      let qi = x.qiLeft ?? 0;
-      const hurt = x.hurt && now < x.hurt.until;
-      const list = await targets();
-      log(`[PHÁ TRẬN] Quét ${list.length} động phủ (${reason}) · linh lực ${qi}/${x.stats.mp} · ${x.siegeDmg}/đòn${hurt ? " · đang trọng thương" : ""}.`);
-
-      for (const p of list) {
+    let broke = 0;
+    if (doSteal) for (const v of open) stolen += await stealOpen(v);
+    if (doBreak) {
+      for (const { v } of closed) {
         if (settings.paused) break;
-        let view = await caveOf(p.id);
-        const { cave } = view;
-        if (cave.block) continue;
-        const a = cave.array;
-
-        if (doBreak && !hurt && !isOpen(a, view.now) && a.hp > 0 && a.hp <= settings.siegeMaxHp) {
-          const need = Math.ceil(a.hp / Math.max(1, x.siegeDmg));
-          if (qi < need) {
-            log(`[PHÁ TRẬN] ${p.name} độ bền ${a.hp} cần ${need} linh lực, còn ${qi} — bỏ qua.`);
-          } else {
-            const result = await breakCave(p, a.hp, S.cooldownMs);
-            ({ x } = await getState());
-            qi = x.qiLeft ?? 0;
-            if (result === "hurt") return { msg: "Bị phản phệ, dừng phá", broke, stolen };
-            if (result === "broke") {
-              broke += 1;
-              view = await caveOf(p.id);
-              stolen += await stealCave(p, view); // phá xong trộm luôn
-              continue;
-            }
-          }
-        }
-        if (doSteal) stolen += await stealCave(p, view);
-        await sleep(250);
+        const r = await handle(v, { doBreak: true, doSteal: true });
+        stolen += r.stolen;
+        broke += r.broke ? 1 : 0;
+        if (r.hurt || r.why === "đang trọng thương") break;
+        if (r.why && manual) log(`[PHÁ TRẬN] ${v.p.name}: bỏ qua (${r.why}).`);
       }
-      const msg = `Phá vỡ ${broke} trận · trộm ${stolen} ô · linh lực còn ${qi}`;
-      log(`[PHÁ TRẬN] Xong lượt quét: ${msg}.`);
-      return { msg, broke, stolen };
-    } finally {
-      busy = false;
+    }
+    if (manual) log(`[PHÁ TRẬN] Xong: phá vỡ ${broke} trận · trộm ${stolen} ô.`);
+    return { msg: `Phá vỡ ${broke} trận · trộm ${stolen} ô`, broke, stolen };
+  }
+
+  /** Đọc chat thế giới: thông báo phản phệ mới -> xem ngay động phủ bị đánh */
+  async function checkChat({ doBreak, doSteal }) {
+    const data = await api("GET", "/api/farm/xian/chat");
+    const msgs = [...(data.world || [])].sort((a, b) => a.id - b.id);
+    const maxId = msgs.length ? msgs[msgs.length - 1].id : 0;
+    if (lastChatId === null) {
+      lastChatId = maxId; // lần đầu: bỏ qua tin cũ
+      return;
+    }
+    const fresh = msgs.filter((m) => m.id > lastChatId);
+    lastChatId = Math.max(lastChatId, maxId);
+    for (const m of fresh) {
+      const hit = BACKLASH_RE.exec(m.text || "");
+      if (!hit) continue;
+      const [, attacker, victim] = hit;
+      let p = (await refreshTop()).find((t) => t.name === victim);
+      if (!p) p = (await refreshTop(true)).find((t) => t.name === victim);
+      if (!p) continue; // chính mình hoặc ngoài bảng xếp hạng
+      stats.chatHits += 1;
+      const v = await view(p);
+      const a = v.cave.array || {};
+      const r = await handle(v, { doBreak, doSteal });
+      log(`[PHÁ TRẬN] Chat: ${attacker} bị phản phệ ở ${victim} → độ bền ${a.hp}/${a.max}${r.broke ? " → đã phá" : r.why ? ` → bỏ qua (${r.why})` : ""}${r.stolen ? `, trộm ${r.stolen} ô` : ""}.`);
     }
   }
 
-  return { run, isBusy: () => busy };
+  const autoActive = () =>
+    settings.xianEnabled && !settings.paused && !settings.dryRun && (settings.tasks.siege || settings.tasks.steal) && inWindow();
+
+  /** Vòng nền: tự chạy, không chặn vòng chính của bot */
+  async function loop() {
+    for (;;) {
+      try {
+        if (autoActive() && !manualBusy) {
+          const opts = { doBreak: settings.tasks.siege, doSteal: settings.tasks.steal };
+          if (Date.now() >= nextChat) {
+            nextChat = Date.now() + 10_000;
+            await exclusive(() => checkChat(opts));
+          }
+          if (Date.now() >= nextScan) {
+            nextScan = Date.now() + Math.max(10, settings.siegeEvery || 30) * 1000;
+            await exclusive(() => scan({ ...opts, reason: "tự động" }));
+          }
+        }
+      } catch (error) {
+        log(`[PHÁ TRẬN] Lỗi: ${error.message}`);
+        nextScan = Math.max(nextScan, Date.now() + 30_000);
+      }
+      await sleep(1_000);
+    }
+  }
+
+  /** Bấm tay: chạy liền, bỏ qua giờ / công tắc / chế độ chỉ đọc */
+  async function run({ doBreak = true, doSteal = true, reason = "bấm tay" } = {}) {
+    if (manualBusy) return { msg: "Đang chạy lượt khác" };
+    manualBusy = true;
+    try {
+      return await exclusive(() => scan({ doBreak, doSteal, reason, manual: true }));
+    } finally {
+      manualBusy = false;
+    }
+  }
+
+  function summary() {
+    return {
+      lastScan: stats.lastScan,
+      broke: stats.broke,
+      stolen: stats.stolen,
+      chatHits: stats.chatHits,
+      active: autoActive(),
+      seen: Object.entries(seen)
+        .map(([who, s]) => ({ who, ...s }))
+        .sort((a, b) => b.at - a.at)
+        .slice(0, 20),
+    };
+  }
+
+  return { run, loop, summary, isBusy: () => manualBusy, planFor };
 }

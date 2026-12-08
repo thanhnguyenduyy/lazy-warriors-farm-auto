@@ -79,14 +79,17 @@
       <div class="grid" id="xStats" style="margin-top:8px"></div>
     </div>
     <div class="card">
-      <div class="grid" id="siegeStats"></div>
+      <b>⚔ Phá trận &amp; trộm Tiên giới</b>
+      <div id="siegeSw" style="margin-top:6px"></div>
+      <div class="grid" id="siegeStats" style="margin-top:6px"></div>
       <div class="btns">
         <button class="primary" data-act="siegeNow">⚔ Phá ngay</button>
         <button class="primary" data-act="stealNow">🤲 Trộm ngay</button>
         <button class="primary" data-act="huntNow">🐺 Săn ngay</button>
       </div>
-      <div id="siegeOpts" style="margin-top:8px"></div>
-      <p class="muted">Phá ngay: phá trận có độ bền ≤ mức đã chọn rồi trộm luôn. Trộm ngay: trộm linh dược chín ở mọi động phủ đang mở trận. Săn ngay: đánh liền hết lượt săn yêu thú còn lại (không cần bật Săn tự động). Bấm lúc nào cũng được (trừ quanh giờ Boss).</p>
+      <details style="margin-top:8px"><summary>Cài đặt phá trận</summary><div id="siegeOpts"></div></details>
+      <details><summary>Linh điền đã thấy (chỉ thấy khi trận mở)</summary><div id="seenList"></div></details>
+      <p class="muted">Phá ngay: phá các trận đủ điều kiện rồi trộm luôn. Trộm ngay: trộm linh dược chín ở mọi động phủ đang mở trận. Săn ngay: đánh liền hết lượt săn yêu thú còn lại (không cần bật Săn tự động). Bấm lúc nào cũng được (trừ quanh giờ Boss).</p>
     </div>
     <div class="card"><div class="grid" id="bossStats"></div></div>
     <div class="card"><div class="grid" id="sbossStats"></div></div>
@@ -144,7 +147,7 @@
         <li><b>Mỗi phút</b> kiểm tra 1 lượt: cái nào xong thì thu, chỗ nào trống thì làm tiếp.</li>
         <li><b>Boss tông 21:00</b>: đánh như Boss Tiên giới (đổi vũ khí khắc hệ, ~1 giây/đòn) nhưng <b>không uống đan</b> (bot tắt "Tự uống" trước trận).</li>
         <li><b>Boss 20:30</b>: tự đổi vũ khí khắc hệ, đánh ~1 giây/đòn tới khi boss bị hạ / 21:00 (tạm ngưng việc khác). <b>Đừng bật AUTO trên trang game cùng lúc</b> — chung 1 hồi chiêu nên không thêm đòn nào. Bot bật "Tự uống" Hồi Xuân Đan (HP &lt; 50%) và luyện bù cho đủ số viên chọn ở Tùy chọn (lò ưu tiên luyện Hồi Xuân trước Tụ Khí khi thiếu).</li>
-        <li><b>Phá trận</b> (mặc định tắt): trong khung giờ chọn (mặc định 19:00–24:00), 5 phút quét bảng xếp hạng 1 lần; trận độ bền ≤ mức chọn (mặc định 500; trong ngoặc là số linh lực cần) và đủ linh lực thì đánh tới vỡ (không dùng phù), phá xong trộm linh dược luôn; đang trọng thương thì không đánh. Mỗi đòn 10% bị phản phệ.</li>
+        <li><b>Phá trận</b> (2 công tắc, mặc định tắt; tự động 05:00–24:00): nghe chat thế giới ~10 giây/lần — ai bị phản phệ ở động phủ nào thì xem ngay động phủ đó; quét cả bảng mỗi 30 giây. Trận độ bền ≤ 2 đòn thường thì phá; ≤ 2 đòn có phù thì đốt 1 Phá Trận Phù rồi phá (hết phù thì chỉ phá ≤ 2 đòn thường). Phá xong trộm liền mọi ô chín; ô sắp chín trong 10 phút trận mở thì hẹn giờ trộm. Hết linh lực / trọng thương thì chỉ trộm. Mỗi đòn 10% bị phản phệ.</li>
         <li><b>⚔ Phá ngay / 🤲 Trộm ngay</b>: làm liền, không cần giờ, kết quả xem Nhật ký (lọc "Phá/Trộm").</li>
         <li><b>Săn yêu thú</b> (mặc định tắt): chỉ săn lúc <b>8:00 sáng</b> — đánh liền hết lượt trong ngày rồi nghỉ; đổi vũ khí khắc hệ; không uống đan, không bỏ chạy. Đổi giờ trong Tùy chọn.</li>
         <li>Thiếu xu / nguyên liệu thì bỏ qua, không tự mua.</li>
@@ -189,7 +192,7 @@
   const opt = (list, value, extra = []) => [...extra, ...list].map((o) => `<option value="${esc(o.id)}" ${o.locked ? "disabled" : ""} ${o.id === value ? "selected" : ""}>${esc(o.name)}${o.locked ? " 🔒" : ""}</option>`).join("");
   const AUTO = { id: "auto", name: "Tự động" }, OFF = { id: "off", name: "Tắt" };
   const EL = { kim: "Kim", moc: "Mộc", thuy: "Thủy", hoa: "Hỏa", tho: "Thổ" };
-  const XTASKS = { collect: "Thu tu vi", field: "Linh điền (thu + gieo)", furnace: "Lò đan (mở + luyện)", trek: "Tầm bảo", boss: "Boss Tiên giới 20:30 (có uống Hồi Xuân Đan)", sboss: "Boss tông 21:00 (không uống đan)", hunt: "Săn yêu thú (thử nghiệm)", siege: "Phá trận + trộm tự động (theo mức & giờ ở thẻ Phá trận)" };
+  const XTASKS = { collect: "Thu tu vi", field: "Linh điền (thu + gieo)", furnace: "Lò đan (mở + luyện)", trek: "Tầm bảo", boss: "Boss Tiên giới 20:30 (có uống Hồi Xuân Đan)", sboss: "Boss tông 21:00 (không uống đan)", hunt: "Săn yêu thú (thử nghiệm)", };
   let S = null, built = {}, filter = "";
 
   function showTab(t) {
@@ -229,20 +232,42 @@
       stat("Vũ khí", esc(x.weapon)),
       stat("Lượt săn", `${x.huntsLeft ?? "–"}/${x.huntPerDay ?? 10} · ${st.tasks.hunt ? `lúc ${String(st.huntFrom).padStart(2, "0")}:00` : "tắt"}`),
     ].join("") : stat("Trạng thái", "Đang tải…");
+    const sg = s.siege || {};
+    const dmg = x?.siegeDmg || 0, dmgP = Math.round(dmg * 1.5);
+    once("#siegeSw", JSON.stringify([st.tasks.siege, st.tasks.steal]),
+      sw("Tự động PHÁ trận (tắt = không đánh)", 'data-xtask="siege"', st.tasks.siege) +
+      sw("Tự động TRỘM ở động phủ đang mở", 'data-xtask="steal"', st.tasks.steal));
+    const rule = st.siegeMode === "fixed" ? `độ bền ≤ ${st.siegeMaxHp.toLocaleString("vi")}`
+      : `≤ ${2 * dmg}${st.siegeTalisman && x?.phu ? ` · có phù ≤ ${2 * dmgP}` : ""}`;
     $("#siegeStats").innerHTML = x ? [
-      stat("Linh lực (lượt phá)", `${x.qiLeft ?? "–"}/${x.mp ?? "–"}`),
-      stat("Phá tự động", st.tasks.siege ? `${st.siegeFrom}:00–${st.siegeTo}:00` : "Tắt"),
+      stat("Linh lực (lượt đánh)", `${x.qiLeft ?? "–"}/${x.mp ?? "–"}`),
+      stat("Phá Trận Phù", `${x.phu} lá · ${st.siegeTalisman ? "dùng" : "không dùng"}`),
+      stat("1 đòn", `${dmg}${st.siegeTalisman ? ` · có phù ${dmgP}` : ""}`),
+      stat("Phá khi", rule),
+      stat("Tự động", (st.tasks.siege || st.tasks.steal) ? `${String(st.siegeFrom).padStart(2, "0")}:00–${st.siegeTo}:00 · ${sg.active ? "đang canh" : "ngoài giờ"}` : "Tắt"),
+      stat("Lần quét cuối", sg.lastScan ? hm(sg.lastScan) : "–"),
       ...(x.hurtUntil ? [stat("Trọng thương tới", hm(x.hurtUntil))] : []),
+      ...(sg.broke || sg.stolen ? [stat("Từ lúc bật bot", `phá ${sg.broke} · trộm ${sg.stolen} ô`)] : []),
     ].join("") : "";
-    const dmg = x?.siegeDmg || 0;
     const hpOpts = [300, 500, 700, 1000, 1500, 2000, 3000, 5000];
     if (!hpOpts.includes(st.siegeMaxHp)) hpOpts.push(st.siegeMaxHp), hpOpts.sort((a, b) => a - b);
     const hourOpt = (from, to, v) => Array.from({ length: to - from + 1 }, (_, i) => from + i).map((h) => `<option value="${h}" ${h === v ? "selected" : ""}>${String(h).padStart(2, "0")}:00</option>`).join("");
-    once("#siegeOpts", JSON.stringify([st.siegeMaxHp, st.siegeFrom, st.siegeTo, dmg]), [
-      row("Phá trận độ bền ≤", `<select data-siege="siegeMaxHp">${hpOpts.map((v) => `<option value="${v}" ${v === st.siegeMaxHp ? "selected" : ""}>${v.toLocaleString("vi")}${dmg ? ` (${Math.ceil(v / dmg)} linh lực)` : ""}</option>`).join("")}</select>`),
+    const sel = (attr, list, v) => `<select ${attr}>${list.map(([val, l]) => `<option value="${val}" ${String(val) === String(v) ? "selected" : ""}>${l}</option>`).join("")}</select>`;
+    once("#siegeOpts", JSON.stringify([st.siegeMode, st.siegeTalisman, st.siegeEvery, st.siegeMaxHp, st.siegeFrom, st.siegeTo, dmg]), [
+      row("Kiểu phá", sel('data-smode="1"', [["two", `Tối đa 2 đòn (≤ ${2 * dmg})`], ["fixed", "Độ bền ≤ mức cố định"]], st.siegeMode)),
+      st.siegeMode === "fixed"
+        ? row("Mức độ bền ≤", `<select data-siege="siegeMaxHp">${hpOpts.map((v) => `<option value="${v}" ${v === st.siegeMaxHp ? "selected" : ""}>${v.toLocaleString("vi")}${dmg ? ` (${Math.ceil(v / dmg)} đòn)` : ""}</option>`).join("")}</select>`)
+        : row("Dùng Phá Trận Phù", sel('data-sphu="1"', [["1", `Có (trận ${2 * dmg + 1}–${2 * dmgP})`], ["0", "Không"]], st.siegeTalisman ? "1" : "0")),
+      row("Quét toàn bộ mỗi", `<select data-siege="siegeEvery">${[15, 30, 60].map((v) => `<option value="${v}" ${v === st.siegeEvery ? "selected" : ""}>${v} giây</option>`).join("")}</select>`),
       row("Tự động từ", `<select data-siege="siegeFrom">${hourOpt(0, 23, st.siegeFrom)}</select>`),
       row("tới", `<select data-siege="siegeTo">${hourOpt(1, 24, st.siegeTo).replace(">24:00<", ">24:00 (nửa đêm)<")}</select>`),
     ].join(""));
+    const herbN = (id) => (ch.herbs || []).find((h) => h.id === id)?.name || id;
+    $("#seenList").innerHTML = (sg.seen || []).length ? sg.seen.map((e) => {
+      const plots = e.plots.filter(Boolean);
+      const txt = plots.length ? plots.map((f) => `${esc(herbN(f.herb))} ${f.mine ? "(đã trộm)" : f.full ? "(hết phần)" : hm(f.readyAt, Date.now())}`).join(" · ") : "ruộng trống";
+      return `<div class="row"><span><b>${esc(e.who)}</b> <small class="muted">thấy ${hm(e.at)}${e.openUntil > Date.now() ? ` · mở tới ${hm(e.openUntil)}` : ""}</small><br><small>${txt}</small></span></div>`;
+    }).join("") : '<p class="muted">Chưa thấy động phủ nào mở trận từ lúc bật bot.</p>';
     const b = s.boss;
     const phase = { soon: "Chưa tới giờ", live: "⚔ ĐANG ĐÁNH", won: "Đã hạ", fled: "Đã rút lui" };
     $("#bossStats").innerHTML = b ? [
@@ -334,6 +359,8 @@
     if (d.hour) return save({ huntFrom: Number(t.value) });
     if (d.heal) return save({ healKeep: Number(t.value) });
     if (d.siege) return save({ [d.siege]: Number(t.value) });
+    if (d.smode) return save({ siegeMode: t.value });
+    if (d.sphu) return save({ siegeTalisman: t.value === "1" });
     if (d.x) return save({ [d.x]: t.value });
     if (d.ltask) return save({ lower: { tasks: { [d.ltask]: t.checked } } });
     if (d.l) return save({ lower: { [d.l]: t.value } });

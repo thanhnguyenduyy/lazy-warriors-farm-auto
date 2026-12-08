@@ -50,11 +50,15 @@ const settings = {
     boss: on("TASK_BOSS"), // Boss Tiên giới 20:30
     sboss: on("TASK_SBOSS"), // Boss tông 21:00 (không uống đan)
     hunt: on("TASK_HUNT", false), // Săn yêu thú — mặc định TẮT
-    siege: on("TASK_SIEGE", false), // Phá trận + trộm linh dược — mặc định TẮT
+    siege: on("TASK_SIEGE", false), // Tự động PHÁ trận (phá xong trộm luôn) — mặc định TẮT
+    steal: on("TASK_STEAL", false), // Tự động TRỘM ở động phủ đang mở — mặc định TẮT
   },
   healKeep: Number(conf("BOSS_HEAL_KEEP", 6)), // giữ sẵn N viên Hồi Xuân Đan cho boss + bật "Tự uống" (0 = tắt)
-  siegeMaxHp: Number(conf("SIEGE_MAX_HP", 500)), // chỉ phá trận có độ bền ≤ ngưỡng
-  siegeFrom: Number(conf("SIEGE_FROM_HOUR", 19)), // tự động từ 19:00
+  siegeMode: conf("SIEGE_MODE", "two"), // two = tối đa 2 đòn (có phù thì 2 đòn có phù) · fixed = độ bền ≤ siegeMaxHp
+  siegeTalisman: on("SIEGE_TALISMAN", true), // đốt Phá Trận Phù cho trận cần phù mới 2 đòn
+  siegeEvery: Number(conf("SIEGE_EVERY_SEC", 30)), // quét toàn bộ mỗi N giây (chat: ~10 giây)
+  siegeMaxHp: Number(conf("SIEGE_MAX_HP", 500)), // kiểu fixed: chỉ phá trận có độ bền ≤ ngưỡng
+  siegeFrom: Number(conf("SIEGE_FROM_HOUR", 5)), // tự động từ 05:00
   siegeTo: Number(conf("SIEGE_TO_HOUR", 24)), // tới 24:00
   beast: conf("XIAN_BEAST", "auto"), // auto = con mạnh nhất đã mở
   huntFrom: Number(conf("HUNT_FROM_HOUR", 8)), // CHỈ săn trong khung giờ này (8:00–8:59 giờ VN), đánh liền hết lượt
@@ -164,11 +168,10 @@ const siege = createSiege({
   name: (g, id) => name(g, id),
   sleep: (ms) => sleep(ms),
   getState: async () => ({ ...(await getState()), catalog }),
+  inWindow: () => inHours(hourVN(), settings.siegeFrom, settings.siegeTo),
 });
 // Trong khung giờ [from, to); from > to = qua nửa đêm (vd 22 → 2)
 const inHours = (h, from, to) => (from < to ? h >= from && h < to : from > to ? h >= from || h < to % 24 : false);
-const SIEGE_EVERY_MS = 5 * 60_000;
-let nextSiege = 0;
 const hourVN = (t = Date.now()) => Number(new Date(t).toLocaleString("en-GB", { timeZone: TZ, hour: "2-digit", hour12: false }));
 const name = (group, id) => X()[group]?.[id]?.name ?? id;
 
@@ -379,6 +382,7 @@ function summarize(x, now) {
     huntsLeft: x.huntsLeft,
     healPills: pillCount(x, HEAL_PILL),
     qiLeft: x.qiLeft,
+    phu: x.bag?.pha_tran_phu || 0,
     siegeDmg: x.siegeDmg,
     mp: x.stats?.mp,
     hurtUntil: x.hurt && now < x.hurt.until ? x.hurt.until : null,
@@ -594,6 +598,7 @@ async function main() {
   log(`[BOT] Bắt đầu. Chế độ: ${settings.dryRun ? "CHỈ ĐỌC" : "LÀM THẬT"}. Tác vụ: ${Object.entries(settings.tasks).filter(([, v]) => v).map(([k]) => k).join(", ")}.`);
   await login();
   await getState();
+  siege.loop(); // phá trận + trộm chạy nền (nghe chat ~10 giây, quét mỗi settings.siegeEvery giây)
 
   while (!stopping) {
     try {
@@ -645,13 +650,6 @@ async function main() {
       if (Date.now() >= nextNormal) {
         await normalRound();
         nextNormal = Date.now() + NORMAL_EVERY_MS;
-      }
-      // Phá trận + trộm tự động: chỉ trong khung giờ, 5 phút / lần
-      const h = hourVN();
-      if (settings.xianEnabled && settings.tasks.siege && inHours(h, settings.siegeFrom, settings.siegeTo) && Date.now() >= nextSiege) {
-        nextSiege = Date.now() + SIEGE_EVERY_MS;
-        if (settings.dryRun) log("[DỰ ĐỊNH] [PHÁ TRẬN] Quét phá trận + trộm (chế độ chỉ đọc nên không làm).");
-        else await siege.run({ reason: "tự động" });
       }
     } catch (error) {
       log(`[LỖI] ${error.message}`);
@@ -731,7 +729,7 @@ async function startPanel() {
         if (req.method === "GET" && url.pathname === "/status") {
           return send(res, 200, {
             settings,
-            status: { ...status, lower: lower.summary() },
+            status: { ...status, lower: lower.summary(), siege: siege.summary() },
             choices: { ...choices(), lower: lower.choices() },
             lowerTasks: LOWER_TASKS,
             logs: logs.slice(-250),
@@ -741,6 +739,9 @@ async function startPanel() {
           const body = await readJson(req);
           for (const key of ["dryRun", "paused"]) if (typeof body[key] === "boolean") settings[key] = body[key];
           if (Number.isInteger(body.siegeMaxHp) && body.siegeMaxHp > 0 && body.siegeMaxHp <= 50000) settings.siegeMaxHp = body.siegeMaxHp;
+          if (["two", "fixed"].includes(body.siegeMode)) settings.siegeMode = body.siegeMode;
+          if (typeof body.siegeTalisman === "boolean") settings.siegeTalisman = body.siegeTalisman;
+          if ([15, 30, 60].includes(body.siegeEvery)) settings.siegeEvery = body.siegeEvery;
           if (Number.isInteger(body.siegeFrom) && body.siegeFrom >= 0 && body.siegeFrom <= 23) settings.siegeFrom = body.siegeFrom;
           if (Number.isInteger(body.siegeTo) && body.siegeTo >= 1 && body.siegeTo <= 24) settings.siegeTo = body.siegeTo;
           if (Number.isInteger(body.healKeep) && body.healKeep >= 0 && body.healKeep <= 30) settings.healKeep = body.healKeep;
