@@ -99,7 +99,17 @@ export function createSiege({ api, log, settings, getState, name, sleep, inWindo
       else if (f.readyAt - cave.array.openUntil <= LEAD_MS) scheduleRebreak(p, cave.array.openUntil, f.readyAt);
     }
     if (!ripe.length) return 0;
-    const results = await Promise.allSettled(ripe.map(([plot]) => api("POST", `/api/farm/xian/cave/${p.id}`, { type: "steal", plot })));
+    const stealOne = async (plot) => {
+      for (let tries = 0; ; tries += 1) {
+        try {
+          return await api("POST", `/api/farm/xian/cave/${p.id}`, { type: "steal", plot });
+        } catch (error) {
+          if (tries >= 4 || !/nhanh quá/i.test(error.message)) throw error;
+          await sleep(350 + tries * 150);
+        }
+      }
+    };
+    const results = await Promise.allSettled(ripe.map(([plot]) => stealOne(plot)));
     let n = 0;
     results.forEach((r, i) => {
       const [plot, f] = ripe[i];
@@ -120,12 +130,20 @@ export function createSiege({ api, log, settings, getState, name, sleep, inWindo
     log(`[TRỘM] Hẹn trộm ${p.name} ô ${plot + 1} (${herbName(f.herb)}) lúc ${new Date(f.readyAt).toLocaleTimeString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh" })} (trận mở tới ${new Date(openUntil).toLocaleTimeString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh" })}).`);
     setTimeout(() => {
       exclusive(async () => {
-        try {
-          const data = await api("POST", `/api/farm/xian/cave/${p.id}`, { type: "steal", plot });
-          stats.stolen += 1;
-          log(`[TRỘM] ${p.name} ô ${plot + 1} (${herbName(f.herb)}) đúng giờ chín${data.msg ? ` → ${data.msg}` : ""}`);
-        } catch (error) {
-          log(`[TRỘM] ${p.name} ô ${plot + 1} (hẹn giờ) lỗi: ${error.message}`);
+        for (let tries = 0; ; tries += 1) {
+          try {
+            const data = await api("POST", `/api/farm/xian/cave/${p.id}`, { type: "steal", plot });
+            stats.stolen += 1;
+            log(`[TRỘM] ${p.name} ô ${plot + 1} (${herbName(f.herb)}) đúng giờ chín${data.msg ? ` → ${data.msg}` : ""}`);
+          } catch (error) {
+            // game giới hạn tốc độ thao tác -> chờ chút rồi thử lại
+            if (tries < 4 && /nhanh quá|chưa chín/i.test(error.message)) {
+              await sleep(350);
+              continue;
+            }
+            log(`[TRỘM] ${p.name} ô ${plot + 1} (hẹn giờ) lỗi: ${error.message}`);
+          }
+          break;
         }
       }).finally(() => setTimeout(() => scheduled.delete(key), 60_000));
     }, Math.max(0, wait));
