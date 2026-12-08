@@ -129,7 +129,6 @@
   <!-- NHẬT KÝ -->
   <section id="tab-log">
     <div class="card">
-      <div class="chips" id="days"></div>
       <div class="chips" id="filters"></div>
       <label class="sw">Hiện cả dòng trạng thái lặp lại <small class="muted" id="stCount"></small> <input type="checkbox" id="showStatus"></label>
       <p class="muted" id="logInfo" style="margin:4px 0"></p>
@@ -192,29 +191,20 @@
   const AUTO = { id: "auto", name: "Tự động" }, OFF = { id: "off", name: "Tắt" };
   const EL = { kim: "Kim", moc: "Mộc", thuy: "Thủy", hoa: "Hỏa", tho: "Thổ" };
   const XTASKS = { collect: "Thu tu vi", field: "Linh điền (thu + gieo)", furnace: "Lò đan (mở + luyện)", trek: "Tầm bảo", boss: "Boss Tiên giới 20:30 (có uống Hồi Xuân Đan)", sboss: "Boss tông 21:00 (không uống đan)", hunt: "Săn yêu thú (thử nghiệm)", };
-  let S = null, built = {}, filter = "", logDay = "", L = null;
+  let S = null, built = {}, filter = "", L = null;
   const FILTERS = [["", "Tất cả"], ["LÀM", "✓ Đã làm"], ["LỖI", "⚠ Lỗi"], ["BOSS", "Boss"], ["TRỘM", "Trộm"], ["PHÁ TRẬN", "Phá"], ["SĂN", "Săn"], ["HẠ GIỚI", "Hạ Giới"]];
-  const dayLabel = (d) => {
-    const vn = (t) => new Date(t).toLocaleDateString("en-CA", { timeZone: "Asia/Ho_Chi_Minh" });
-    if (d === vn(Date.now())) return "Hôm nay";
-    if (d === vn(Date.now() - 864e5)) return "Hôm qua";
-    const [y, m, dd] = d.split("-"); return `${dd}/${m}`;
-  };
   const lineClass = (m) => /LỖI|lỗi/.test(m) ? "err" : /BOSS/.test(m) ? "boss" : /TRỘM|PHÁ TRẬN|SĂN/.test(m) ? "loot" : /\[LÀM\]/.test(m) ? "ok" : "";
   async function loadLogs() {
     if (!$("#tab-log").classList.contains("on")) return;
-    const q = new URLSearchParams({ day: logDay, f: filter, all: $("#showStatus").checked ? "1" : "" });
+    const q = new URLSearchParams({ f: filter, all: $("#showStatus").checked ? "1" : "" });
     try { L = await (await fetch("/logs?" + q)).json(); } catch (e) { return; }
-    logDay = L.day;
-    $("#days").innerHTML = L.days.map(([d, n]) => `<button data-day="${d}" class="${d === L.day ? "on" : ""}">${dayLabel(d)} <small>${n}</small></button>`).join("");
     $("#filters").innerHTML = FILTERS.map(([k, l]) => `<button data-f="${k}" class="${k === filter ? "on" : ""}">${l}${k && L.counts[k] ? ` <small>${L.counts[k]}</small>` : ""}</button>`).join("");
     $("#stCount").textContent = L.statusLines ? `(${L.statusLines} dòng)` : "";
-    $("#logInfo").textContent = `${dayLabel(L.day)} · ${L.total} dòng · mới nhất ở trên`;
+    $("#logInfo").textContent = `Hôm nay (${L.day.split("-").reverse().join("/")}) · ${L.total} dòng · mới nhất ở trên`;
     const keep = $("#logs").scrollTop;
     $("#logs").innerHTML = L.lines.length ? L.lines.map(([t, m]) => `<div class="ll ${lineClass(m)}"><span class="lt">${new Date(t).toLocaleTimeString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh" })}</span>${esc(m)}</div>`).join("") : '<div class="day">(không có dòng nào)</div>';
     $("#logs").scrollTop = keep;
   }
-  $("#days").onclick = (e) => { const b = e.target.closest("[data-day]"); if (b) { logDay = b.dataset.day; $("#logs").scrollTop = 0; loadLogs(); } };
   $("#filters").onclick = (e) => { const b = e.target.closest("[data-f]"); if (b) { filter = b.dataset.f; $("#logs").scrollTop = 0; loadLogs(); } };
   $("#showStatus").onchange = () => loadLogs();
 

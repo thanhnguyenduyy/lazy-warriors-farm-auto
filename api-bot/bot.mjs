@@ -109,11 +109,9 @@ function log(message) {
 }
 const LOG_CATS = ["LÀM", "LỖI", "BOSS", "TRỘM", "PHÁ TRẬN", "SĂN", "HẠ GIỚI"];
 const isStatusLine = (m) => /^\[TRẠNG THÁI\]|^\[HẠ GIỚI\] cấp /.test(m); // dòng tóm tắt lặp mỗi lượt
-/** Nhật ký theo ngày (giờ VN), mới nhất trước */
-function logsFor({ day, f, all }) {
-  const days = {};
-  for (const l of logs) days[dayVN(l.t)] = (days[dayVN(l.t)] || 0) + 1;
-  const pick = day && days[day] ? day : dayVN(Date.now());
+/** Nhật ký HÔM NAY (giờ VN), mới nhất trước */
+function logsFor({ f, all }) {
+  const pick = dayVN(Date.now());
   let lines = logs.filter((l) => dayVN(l.t) === pick);
   const counts = Object.fromEntries(LOG_CATS.map((c) => [c, lines.filter((l) => l.m.includes(c)).length]));
   const statusLines = lines.filter((l) => isStatusLine(l.m)).length;
@@ -121,7 +119,6 @@ function logsFor({ day, f, all }) {
   if (f) lines = lines.filter((l) => l.m.includes(f));
   return {
     day: pick,
-    days: Object.entries(days).sort((a, b) => (a[0] < b[0] ? 1 : -1)),
     counts,
     statusLines,
     total: lines.length,
@@ -762,7 +759,7 @@ async function startPanel() {
         }
         if (req.method === "GET" && url.pathname === "/logs") {
           const q = url.searchParams;
-          return send(res, 200, logsFor({ day: q.get("day") || "", f: q.get("f") || "", all: q.get("all") === "1" }));
+          return send(res, 200, logsFor({ f: q.get("f") || "", all: q.get("all") === "1" }));
         }
         if (req.method === "POST" && url.pathname === "/settings") {
           const body = await readJson(req);
