@@ -7,6 +7,10 @@
 // Trộm: phá xong trộm liền mọi ô chín cùng lúc; động phủ đang mở -> trộm cùng lúc; ô sắp chín trước khi trận đóng -> hẹn giờ trộm.
 // Linh điền người khác chỉ thấy khi trận đang mở -> ghi lại "lần thấy gần nhất" để xem trên trang điều khiển.
 
+// Động phủ đã biết giờ chín (thấy lúc trận mở) và chín trong HOLD_MS tới -> giữ lại, phá trước giờ chín LEAD_MS
+// để trận mở đúng lúc chín: vừa có cống hiến vừa trộm được. Còn lại: phá ngay lấy cống hiến.
+const HOLD_MS = 3 * 3600_000;
+const LEAD_MS = 2 * 60_000;
 const BACKLASH_RE = /⚡\s*(.+?) phá trận động phủ của (.+?), bị Hộ sơn trận phản phệ/;
 
 export function createSiege({ api, log, settings, getState, name, sleep, inWindow }) {
@@ -27,6 +31,7 @@ export function createSiege({ api, log, settings, getState, name, sleep, inWindo
   const scheduled = new Set(); // "id:plot:readyAt"
   const seen = {}; // tên -> { at, openUntil, plots: [{ herb, readyAt }] }
   const stats = { lastScan: 0, broke: 0, stolen: 0, chatHits: 0 };
+  const held = new Set(); // động phủ đang giữ chờ giờ chín (để chỉ ghi nhật ký 1 lần)
 
   const S = (catalog) => catalog.XIAN.siege;
   const isOpen = (a, now) => a.open && now < a.openUntil;
@@ -165,8 +170,19 @@ export function createSiege({ api, log, settings, getState, name, sleep, inWindo
     return "stop";
   }
 
-  /** Xem 1 động phủ đã có view: mở -> trộm; đóng + đủ điều kiện -> phá rồi trộm. */
-  async function handle(v, { doBreak, doSteal }) {
+  /** Giờ chín sớm nhất (chưa trộm, còn phần) đã biết của động phủ, nếu trong HOLD_MS tới */
+  function ripeSoon(p, now) {
+    const s = seen[p.name];
+    if (!s) return null;
+    const next = s.plots.filter((f) => f && !f.mine && !f.full && f.readyAt > now).map((f) => f.readyAt);
+    if (!next.length) return null;
+    const at = Math.min(...next);
+    return at - now <= HOLD_MS ? at : null;
+  }
+  const hhmm = (t) => new Date(t).toLocaleTimeString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh", hour: "2-digit", minute: "2-digit" });
+
+  /** Xem 1 động phủ đã có view: mở -> trộm; đóng + đủ điều kiện -> phá rồi trộm. manual = bấm tay (không chờ giờ chín). */
+  async function handle(v, { doBreak, doSteal, manual = false }) {
     let { x, now, catalog } = await getState();
     if (v.cave.block) return { stolen: 0, broke: false };
     if (isOpen(v.cave.array || {}, v.now)) return { stolen: doSteal ? await stealOpen(v) : 0, broke: false };
@@ -174,6 +190,8 @@ export function createSiege({ api, log, settings, getState, name, sleep, inWindo
     if (hurtNow(x, now)) return { stolen: 0, broke: false, why: "đang trọng thương" };
     const plan = planFor(v, x, catalog);
     if (plan.skip) return { stolen: 0, broke: false, why: plan.skip };
+    const ripe = manual ? null : ripeSoon(v.p, v.now);
+    if (ripe && v.now < ripe - LEAD_MS) return { stolen: 0, broke: false, why: `chờ ruộng chín ${hhmm(ripe)} — phá lúc ${hhmm(ripe - LEAD_MS)}`, hold: true };
     if ((x.qiLeft ?? 0) < plan.hits) return { stolen: 0, broke: false, why: `cần ${plan.hits} linh lực, còn ${x.qiLeft ?? 0}` };
     const result = await breakCave(v, plan, catalog);
     if (result !== "broke") return { stolen: 0, broke: false, hurt: result === "hurt" };
@@ -202,11 +220,13 @@ export function createSiege({ api, log, settings, getState, name, sleep, inWindo
     if (doBreak) {
       for (const { v } of closed) {
         if (settings.paused) break;
-        const r = await handle(v, { doBreak: true, doSteal: true });
+        const r = await handle(v, { doBreak: true, doSteal: true, manual });
         stolen += r.stolen;
         broke += r.broke ? 1 : 0;
         if (r.hurt || r.why === "đang trọng thương") break;
-        if (r.why && manual) log(`[PHÁ TRẬN] ${v.p.name}: bỏ qua (${r.why}).`);
+        if (r.why && (manual || (r.hold && !held.has(v.p.id)))) log(`[PHÁ TRẬN] ${v.p.name}: ${r.hold ? "giữ lại" : "bỏ qua"} (${r.why}).`);
+        if (r.hold) held.add(v.p.id);
+        else held.delete(v.p.id);
       }
     }
     if (manual) log(`[PHÁ TRẬN] Xong: phá vỡ ${broke} trận · trộm ${stolen} ô.`);
@@ -277,7 +297,27 @@ export function createSiege({ api, log, settings, getState, name, sleep, inWindo
   }
 
   function summary() {
+    const now = Date.now() + clockOff;
+    const ids = Object.fromEntries(top.map((p) => [p.name, p.id]));
+    // Lịch ruộng chín đã biết: mỗi động phủ 1 dòng
+    const ripeList = Object.entries(seen)
+      .map(([who, s]) => {
+        const live = s.plots.filter(Boolean);
+        const left = live.filter((f) => !f.mine && !f.full);
+        const next = left.length ? Math.min(...left.map((f) => f.readyAt)) : null;
+        const herbs = {};
+        for (const f of left) herbs[f.herb] = (herbs[f.herb] || 0) + 1;
+        let plan;
+        if (!live.length) plan = "ruộng trống — phá ngay lấy cống hiến";
+        else if (!left.length) plan = "đã trộm / hết phần";
+        else if (next <= now) plan = s.openUntil > now ? "ĐANG MỞ — trộm" : "đã chín (có thể chủ đã thu)";
+        else if (next - now <= HOLD_MS) plan = `phá lúc ${hhmm(next - LEAD_MS)} rồi trộm`;
+        else plan = "chín quá 3 giờ nữa — phá ngay lấy cống hiến";
+        return { who, id: ids[who], at: s.at, openUntil: s.openUntil, next, herbs: Object.entries(herbs).map(([h, n]) => `${n} ${herbName(h)}`).join(", "), plan };
+      })
+      .sort((a, b) => (a.next ?? 9e15) - (b.next ?? 9e15));
     return {
+      ripeList,
       lastScan: stats.lastScan,
       broke: stats.broke,
       stolen: stats.stolen,

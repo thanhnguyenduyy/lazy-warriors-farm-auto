@@ -92,7 +92,7 @@
         <button class="primary" data-act="huntNow">🐺 Săn ngay</button>
       </div>
       <details style="margin-top:8px"><summary>Cài đặt phá trận</summary><div id="siegeOpts"></div></details>
-      <details><summary>Linh điền đã thấy (chỉ thấy khi trận mở)</summary><div id="seenList"></div></details>
+      <details open><summary>🌿 Lịch ruộng chín (thấy được khi trận mở)</summary><div id="seenList"></div></details>
       <p class="muted">Phá ngay: phá các trận đủ điều kiện rồi trộm luôn. Trộm ngay: trộm linh dược chín ở mọi động phủ đang mở trận. Săn ngay: đánh liền hết lượt săn yêu thú còn lại (không cần bật Săn tự động). Bấm lúc nào cũng được (trừ quanh giờ Boss).</p>
     </div>
     <div class="card"><div class="grid" id="bossStats"></div></div>
@@ -145,7 +145,7 @@
         <li><b>Mỗi phút</b> kiểm tra 1 lượt: cái nào xong thì thu, chỗ nào trống thì làm tiếp.</li>
         <li><b>Boss tông 21:00</b>: đánh như Boss Tiên giới (đổi vũ khí khắc hệ, ~1 giây/đòn) nhưng <b>không uống đan</b> (bot tắt "Tự uống" trước trận).</li>
         <li><b>Boss 20:30</b>: tự đổi vũ khí khắc hệ, đánh ~1 giây/đòn tới khi boss bị hạ / 21:00 (tạm ngưng việc khác). <b>Đừng bật AUTO trên trang game cùng lúc</b> — chung 1 hồi chiêu nên không thêm đòn nào. Bot bật "Tự uống" Hồi Xuân Đan (HP &lt; 50%) và luyện bù cho đủ số viên chọn ở Tùy chọn (lò ưu tiên luyện Hồi Xuân trước Tụ Khí khi thiếu).</li>
-        <li><b>Phá trận</b> (2 công tắc, mặc định tắt; tự động 05:00–24:00): nghe chat thế giới ~10 giây/lần — ai bị phản phệ ở động phủ nào thì xem ngay động phủ đó; quét cả bảng mỗi 30 giây. Trận độ bền ≤ 2 đòn thường thì phá; ≤ 2 đòn có phù thì đốt 1 Phá Trận Phù rồi phá (hết phù thì chỉ phá ≤ 2 đòn thường). Phá xong trộm liền mọi ô chín; ô sắp chín trong 10 phút trận mở thì hẹn giờ trộm. Hết linh lực / trọng thương thì chỉ trộm. Mỗi đòn 10% bị phản phệ.</li>
+        <li><b>Phá trận</b> (2 công tắc, mặc định tắt; tự động 05:00–24:00): nghe chat thế giới ~10 giây/lần — ai bị phản phệ ở động phủ nào thì xem ngay động phủ đó; quét cả bảng mỗi 30 giây. Trận độ bền ≤ 2 đòn thường thì phá; ≤ 2 đòn có phù thì đốt 1 Phá Trận Phù rồi phá (hết phù thì chỉ phá ≤ 2 đòn thường). Phá chủ yếu để lấy cống hiến (phá ngay); riêng động phủ đã biết giờ chín (xem Lịch ruộng chín) và chín trong 3 giờ tới thì giữ lại, phá trước giờ chín ~2 phút để vừa có cống hiến vừa trộm. Phá xong trộm liền mọi ô chín; ô sắp chín trong 10 phút trận mở thì hẹn giờ trộm. Hết linh lực / trọng thương thì chỉ trộm. Mỗi đòn 10% bị phản phệ.</li>
         <li><b>⚔ Phá ngay / 🤲 Trộm ngay</b>: làm liền, không cần giờ, kết quả xem Nhật ký (lọc "Phá/Trộm").</li>
         <li><b>Săn yêu thú</b> (mặc định tắt): chỉ săn lúc <b>8:00 sáng</b> — đánh liền hết lượt trong ngày rồi nghỉ; đổi vũ khí khắc hệ; không uống đan, không bỏ chạy. Đổi giờ trong Tùy chọn.</li>
         <li>Thiếu xu / nguyên liệu thì bỏ qua, không tự mua.</li>
@@ -277,12 +277,9 @@
       row("Tự động từ", `<select data-siege="siegeFrom">${hourOpt(0, 23, st.siegeFrom)}</select>`),
       row("tới", `<select data-siege="siegeTo">${hourOpt(1, 24, st.siegeTo).replace(">24:00<", ">24:00 (nửa đêm)<")}</select>`),
     ].join(""));
-    const herbN = (id) => (ch.herbs || []).find((h) => h.id === id)?.name || id;
-    $("#seenList").innerHTML = (sg.seen || []).length ? sg.seen.map((e) => {
-      const plots = e.plots.filter(Boolean);
-      const txt = plots.length ? plots.map((f) => `${esc(herbN(f.herb))} ${f.mine ? "(đã trộm)" : f.full ? "(hết phần)" : hm(f.readyAt, Date.now())}`).join(" · ") : "ruộng trống";
-      return `<div class="row"><span><b>${esc(e.who)}</b> <small class="muted">thấy ${hm(e.at)}${e.openUntil > Date.now() ? ` · mở tới ${hm(e.openUntil)}` : ""}</small><br><small>${txt}</small></span></div>`;
-    }).join("") : '<p class="muted">Chưa thấy động phủ nào mở trận từ lúc bật bot.</p>';
+    $("#seenList").innerHTML = (sg.ripeList || []).length ? sg.ripeList.map((e) =>
+      `<div class="row"><span><b>${esc(e.who)}</b>${e.herbs ? ` · ${esc(e.herbs)}` : ""}${e.next ? ` · chín <b>${hm(e.next, Date.now())}</b>` : ""}<br><small class="muted">${esc(e.plan)} · thấy lúc ${hm(e.at)}</small></span></div>`).join("")
+      : '<p class="muted">Chưa thấy ruộng nhà nào. Bot chỉ thấy ruộng khi trận của họ đang mở (do bot hoặc người khác phá). Mất khi deploy lại.</p>';
     const b = s.boss;
     const phase = { soon: "Chưa tới giờ", live: "⚔ ĐANG ĐÁNH", won: "Đã hạ", fled: "Đã rút lui" };
     $("#bossStats").innerHTML = b ? [
