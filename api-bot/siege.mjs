@@ -15,9 +15,9 @@ const HOLD_MS = 3 * 3600_000;
 const LEAD_MS = 8 * 60_000;
 const RESERVE_MS = 60 * 60_000;
 const RESERVE_QI = 2;
-// Trộm 2 ô cùng lúc, cặp sau cách ngẫu nhiên 0,8–1,6 giây; cặp đầu (hẹn giờ) trễ ngẫu nhiên 0,1–0,5 giây sau giờ chín
-const stealGap = () => 800 + Math.floor(Math.random() * 800);
-const firstDelay = () => 100 + Math.floor(Math.random() * 400);
+// Trộm 2 ô cùng lúc: cặp đầu đúng giờ chín, cặp sau cách 1 giây
+const stealGap = () => 1_000;
+const firstDelay = () => 80;
 const CHAT_MS = 3_000; // đọc chat thế giới mỗi 3 giây (10 giây khi đang đánh boss)
 const BACKLASH_RE = /⚡\s*(.+?) phá trận động phủ của (.+?), bị Hộ sơn trận phản phệ/;
 
