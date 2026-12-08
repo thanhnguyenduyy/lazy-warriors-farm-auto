@@ -15,6 +15,7 @@ const HOLD_MS = 3 * 3600_000;
 const LEAD_MS = 8 * 60_000;
 const RESERVE_MS = 60 * 60_000;
 const RESERVE_QI = 2;
+const STEAL_GAP_MS = 1_000; // trộm 2 ô cùng lúc, cặp sau cách 1 giây
 const CHAT_MS = 3_000; // đọc chat thế giới mỗi 3 giây (10 giây khi đang đánh boss)
 const BACKLASH_RE = /⚡\s*(.+?) phá trận động phủ của (.+?), bị Hộ sơn trận phản phệ/;
 
@@ -93,60 +94,59 @@ export function createSiege({ api, log, settings, getState, name, sleep, inWindo
     const { p, cave, now } = v;
     if (cave.block || !isOpen(cave.array || {}, now) || !Array.isArray(cave.field)) return 0;
     const ripe = [];
+    const later = new Map(); // readyAt -> [[plot, f]]
     for (const [plot, f] of cave.field.entries()) {
       if (!f || f.mine || f.full) continue;
       if (now >= f.readyAt) ripe.push([plot, f]);
-      else if (f.readyAt < cave.array.openUntil) schedule(p, plot, f, cave.array.openUntil);
+      else if (f.readyAt < cave.array.openUntil) later.set(f.readyAt, [...(later.get(f.readyAt) || []), [plot, f]]);
       else if (f.readyAt - cave.array.openUntil <= LEAD_MS) scheduleRebreak(p, cave.array.openUntil, f.readyAt);
     }
-    if (!ripe.length) return 0;
+    for (const [readyAt, items] of later) schedule(p, items, readyAt, cave.array.openUntil);
+    return ripe.length ? stealPlots(p, ripe, "") : 0;
+  }
+
+  /** Trộm theo cặp: 2 ô cùng lúc, cặp sau cách 1 giây. Game báo thao tác nhanh quá -> chờ chút thử lại. */
+  async function stealPlots(p, items, note) {
     const stealOne = async (plot) => {
       for (let tries = 0; ; tries += 1) {
         try {
           return await api("POST", `/api/farm/xian/cave/${p.id}`, { type: "steal", plot });
         } catch (error) {
-          if (tries >= 4 || !/nhanh quá/i.test(error.message)) throw error;
+          if (tries >= 4 || !/nhanh quá|chưa chín/i.test(error.message)) throw error;
           await sleep(350 + tries * 150);
         }
       }
     };
-    const results = await Promise.allSettled(ripe.map(([plot]) => stealOne(plot)));
     let n = 0;
-    results.forEach((r, i) => {
-      const [plot, f] = ripe[i];
-      if (r.status === "fulfilled") {
-        n += 1;
-        log(`[TRỘM] ${p.name} ô ${plot + 1} (${herbName(f.herb)})${r.value?.msg ? ` → ${r.value.msg}` : ""}`);
-      } else log(`[TRỘM] ${p.name} ô ${plot + 1} lỗi: ${r.reason?.message}`);
-    });
+    for (let i = 0; i < items.length; i += 2) {
+      if (i) await sleep(STEAL_GAP_MS);
+      const pair = items.slice(i, i + 2);
+      const results = await Promise.allSettled(pair.map(([plot]) => stealOne(plot)));
+      results.forEach((r, j) => {
+        const [plot, f] = pair[j];
+        if (r.status === "fulfilled") {
+          n += 1;
+          log(`[TRỘM] ${p.name} ô ${plot + 1} (${herbName(f.herb)})${note}${r.value?.msg ? ` → ${r.value.msg}` : ""}`);
+        } else log(`[TRỘM] ${p.name} ô ${plot + 1} lỗi: ${r.reason?.message}`);
+      });
+    }
     stats.stolen += n;
     return n;
   }
 
-  function schedule(p, plot, f, openUntil) {
-    const key = `${p.id}:${plot}:${f.readyAt}`;
-    if (scheduled.has(key)) return;
-    scheduled.add(key);
-    const wait = f.readyAt - clockOff - Date.now() + 80;
-    log(`[TRỘM] Hẹn trộm ${p.name} ô ${plot + 1} (${herbName(f.herb)}) lúc ${new Date(f.readyAt).toLocaleTimeString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh" })} (trận mở tới ${new Date(openUntil).toLocaleTimeString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh" })}).`);
+  /** Hẹn trộm các ô cùng giờ chín của 1 động phủ */
+  function schedule(p, items, readyAt, openUntil) {
+    const fresh = items.filter(([plot]) => !scheduled.has(`${p.id}:${plot}:${readyAt}`));
+    if (!fresh.length) return;
+    const keys = fresh.map(([plot]) => `${p.id}:${plot}:${readyAt}`);
+    keys.forEach((k) => scheduled.add(k));
+    const wait = readyAt - clockOff - Date.now() + 80;
+    const t = (ms) => new Date(ms).toLocaleTimeString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh" });
+    log(`[TRỘM] Hẹn trộm ${p.name} ô ${fresh.map(([plot]) => plot + 1).join(", ")} (${herbName(fresh[0][1].herb)}) lúc ${t(readyAt)} (trận mở tới ${t(openUntil)}).`);
     setTimeout(() => {
-      exclusive(async () => {
-        for (let tries = 0; ; tries += 1) {
-          try {
-            const data = await api("POST", `/api/farm/xian/cave/${p.id}`, { type: "steal", plot });
-            stats.stolen += 1;
-            log(`[TRỘM] ${p.name} ô ${plot + 1} (${herbName(f.herb)}) đúng giờ chín${data.msg ? ` → ${data.msg}` : ""}`);
-          } catch (error) {
-            // game giới hạn tốc độ thao tác -> chờ chút rồi thử lại
-            if (tries < 4 && /nhanh quá|chưa chín/i.test(error.message)) {
-              await sleep(350);
-              continue;
-            }
-            log(`[TRỘM] ${p.name} ô ${plot + 1} (hẹn giờ) lỗi: ${error.message}`);
-          }
-          break;
-        }
-      }).finally(() => setTimeout(() => scheduled.delete(key), 60_000));
+      exclusive(() => stealPlots(p, fresh, " đúng giờ chín"))
+        .catch((error) => log(`[TRỘM] ${p.name} (hẹn giờ) lỗi: ${error.message}`))
+        .finally(() => setTimeout(() => keys.forEach((k) => scheduled.delete(k)), 60_000));
     }, Math.max(0, wait));
   }
 
