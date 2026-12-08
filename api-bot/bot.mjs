@@ -186,7 +186,9 @@ async function getState() {
 }
 const X = () => catalog.XIAN;
 const lower = createLower({ api, act: (a, l) => act(a, l), log, settings });
+let fightingBoss = false; // đang đánh boss -> đọc chat thưa hơn (tránh "thao tác nhanh quá")
 const siege = createSiege({
+  fighting: () => fightingBoss,
   api,
   log,
   settings,
@@ -686,7 +688,12 @@ async function main() {
             bossCantLogged[kind] = b.day;
             continue;
           }
-          await bossFight(kind);
+          fightingBoss = true;
+          try {
+            await bossFight(kind);
+          } finally {
+            fightingBoss = false;
+          }
           busyBoss = true;
           break;
         }

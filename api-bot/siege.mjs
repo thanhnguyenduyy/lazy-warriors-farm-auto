@@ -15,9 +15,10 @@ const HOLD_MS = 3 * 3600_000;
 const LEAD_MS = 8 * 60_000;
 const RESERVE_MS = 60 * 60_000;
 const RESERVE_QI = 2;
+const CHAT_MS = 3_000; // đọc chat thế giới mỗi 3 giây (10 giây khi đang đánh boss)
 const BACKLASH_RE = /⚡\s*(.+?) phá trận động phủ của (.+?), bị Hộ sơn trận phản phệ/;
 
-export function createSiege({ api, log, settings, getState, name, sleep, inWindow }) {
+export function createSiege({ api, log, settings, getState, name, sleep, inWindow, fighting = () => false }) {
   let chain = Promise.resolve();
   /** Mọi thao tác phá / trộm chạy lần lượt (chat, quét, hẹn giờ, bấm tay không giẫm nhau) */
   const exclusive = (fn) => {
@@ -235,7 +236,7 @@ export function createSiege({ api, log, settings, getState, name, sleep, inWindo
   const hhmm = (t) => new Date(t).toLocaleTimeString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh", hour: "2-digit", minute: "2-digit" });
 
   /** Xem 1 động phủ đã có view: mở -> trộm; đóng + đủ điều kiện -> phá rồi trộm. manual = bấm tay (không chờ giờ chín). */
-  async function handle(v, { doBreak, doSteal, manual = false }) {
+  async function handle(v, { doBreak, doSteal, manual = false, urgent = false }) {
     let { x, now, catalog } = await getState();
     if (v.cave.block) return { stolen: 0, broke: false };
     if (isOpen(v.cave.array || {}, v.now)) return { stolen: doSteal ? await stealOpen(v) : 0, broke: false };
@@ -244,7 +245,8 @@ export function createSiege({ api, log, settings, getState, name, sleep, inWindo
     const plan = planFor(v, x, catalog);
     if (plan.skip) return { stolen: 0, broke: false, why: plan.skip };
     const ripe = manual ? null : ripeSoon(v.p, v.now);
-    if (ripe && v.now < ripe - LEAD_MS) return { stolen: 0, broke: false, why: `chờ ruộng chín ${hhmm(ripe)} — phá lúc ${hhmm(ripe - LEAD_MS)}`, hold: true };
+    // urgent (chat: có người đang đánh trận này): không chờ giờ chín — chờ thì họ phá mất
+    if (ripe && !urgent && v.now < ripe - LEAD_MS) return { stolen: 0, broke: false, why: `chờ ruộng chín ${hhmm(ripe)} — phá lúc ${hhmm(ripe - LEAD_MS)}`, hold: true };
     const qi = x.qiLeft ?? 0;
     if (qi < plan.hits) return { stolen: 0, broke: false, why: `${ripe ? "tới giờ phá nhưng " : ""}cần ${plan.hits} linh lực, còn ${qi}`, hold: Boolean(ripe) };
     if (!manual && !ripe) {
@@ -313,7 +315,7 @@ export function createSiege({ api, log, settings, getState, name, sleep, inWindo
       stats.chatHits += 1;
       const v = await view(p);
       const a = v.cave.array || {};
-      const r = await handle(v, { doBreak, doSteal });
+      const r = await handle(v, { doBreak, doSteal, urgent: true });
       log(`[PHÁ TRẬN] Chat: ${attacker} bị phản phệ ở ${victim} → độ bền ${a.hp}/${a.max}${r.broke ? " → đã phá" : r.why ? ` → bỏ qua (${r.why})` : ""}${r.stolen ? `, trộm ${r.stolen} ô` : ""}.`);
     }
   }
@@ -328,7 +330,7 @@ export function createSiege({ api, log, settings, getState, name, sleep, inWindo
         if (autoActive() && !manualBusy) {
           const opts = { doBreak: settings.tasks.siege, doSteal: settings.tasks.steal };
           if (Date.now() >= nextChat) {
-            nextChat = Date.now() + 10_000;
+            nextChat = Date.now() + (fighting() ? 10_000 : CHAT_MS);
             await exclusive(() => checkChat(opts));
           }
           if (Date.now() >= nextScan) {
