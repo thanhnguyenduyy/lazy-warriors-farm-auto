@@ -48,7 +48,7 @@ const settings = {
     furnace: on("TASK_FURNACE"), // Mở lò + luyện đan
     trek: on("TASK_TREK"), // Tầm bảo
     zoo: on("TASK_ZOO"), // Thú viên: thu sản vật + cho ăn
-    secret: on("TASK_SECRET", false), // Bí cảnh: vào lượt miễn phí mỗi ngày — mặc định TẮT
+    secret: on("TASK_SECRET", false), // Bí cảnh: vào hết lượt mỗi ngày (miễn phí + lượt thêm dùng Truyền Tống Phù) — mặc định TẮT
     boss: on("TASK_BOSS"), // Boss Tiên giới 20:30
     sboss: on("TASK_SBOSS"), // Boss tông 21:00 (không uống đan)
     hunt: on("TASK_HUNT", false), // Săn yêu thú — mặc định TẮT
@@ -290,7 +290,7 @@ async function doZoo(x, now) {
 
 // ---------- Bí cảnh ----------
 // Server tính trọn mọi tầng trong 1 lệnh xianSecret (không đổi vũ khí giữa chừng được) -> cầm sẵn vũ khí
-// khắc hệ tầng hay bị chặn (tầng dừng lượt trước), vào lượt MIỄN PHÍ (không tốn Truyền Tống Phù), rồi cầm lại vũ khí cũ.
+// hợp nhất cho các tầng phải qua (tầng 1 → tầng dừng lượt trước), vào hết lượt trong ngày: miễn phí trước, rồi lượt thêm (mỗi lượt 1 Truyền Tống Phù), rồi cầm lại vũ khí cũ.
 const SECRET_SPOTS = [
   { spot: "thanh_van", cat: "secret", key: "secret" },
   { spot: "huyet_sat", cat: "secretTc", key: "secretTc" },
@@ -300,39 +300,46 @@ const stageIdx = (r, st = 0) => {
   for (let i = 0; i < r; i += 1) n += X().stageNames[X().realms[i].stages].length;
   return n;
 };
-/** Vũ khí cho 1 hệ quái: khắc hệ thì lấy cây khắc mạnh nhất, không thì cây mạnh nhất */
-function armFor(x, el) {
-  const score = (a) => (a.dmg || 1) * (1 + (a.crit || 0) * 0.5);
-  const weapons = (x.arms || []).filter((a) => X().gear[a.id]?.slot === "weapon").sort((a, b) => score(b) - score(a));
-  const { arm } = counterArm(x, el);
-  return arm || weapons[0];
+/** Vũ khí cho chuỗi tầng phải đánh qua (tầng 1 → tầng bị chặn): điểm = sát thương × khắc/bị khắc cộng dồn các tầng */
+function armForFloors(x, floors) {
+  const E = X().elements;
+  const M = X().elemMul || { win: 1.2, lose: 0.8 };
+  const score = (a) => {
+    const el = X().gear[a.id]?.el;
+    const base = (a.dmg || 1) * (1 + (a.crit || 0) * 0.5);
+    return floors.reduce((sum, f) => sum + base * (E[el]?.beats === f.el ? M.win : E[f.el]?.beats === el ? M.lose : 1), 0);
+  };
+  return (x.arms || []).filter((a) => X().gear[a.id]?.slot === "weapon").sort((a, b) => score(b) - score(a))[0];
 }
 async function doSecret(x) {
   for (const S of SECRET_SPOTS) {
     const c = X()[S.cat];
-    const v = x[S.key];
-    if (!c || !v || !v.free) continue;
+    if (!c || !x[S.key]) continue;
     if (stageIdx(x.realm, x.stage) < c.stage) continue; // chưa mở
-    const stuck = Math.min(v.last?.reached ?? 0, c.floors.length - 1);
-    const floor = c.floors[stuck];
     const before = x.arm;
-    const arm = armFor(x, floor.el);
-    if (arm && arm.u !== x.arm) await act({ type: "xianWield", arm: arm.u }, `[BÍ CẢNH] Cầm ${name("gear", arm.id)} (tầng ${stuck + 1} ${floor.name} hệ ${name("elements", floor.el)})`);
-    const ok = await act({ type: "xianSecret", spot: S.spot }, `[BÍ CẢNH] Vào ${c.name} (lượt miễn phí)`);
-    let fresh = x;
-    if (ok) {
-      fresh = (await getState()).x;
-      const l = fresh[S.key]?.last;
+    for (let run = 0; run < 6; run += 1) {
+      const v = x[S.key];
+      const tickets = x.bag?.[c.ticket] || 0;
+      const free = v.free > 0;
+      if (!free && !(v.extra > 0 && tickets > 0)) break; // hết lượt miễn phí + hết lượt thêm / hết Truyền Tống Phù
+      const stuck = Math.min(v.last?.reached ?? 0, c.floors.length - 1);
+      const arm = armForFloors(x, c.floors.slice(0, stuck + 1));
+      if (arm && arm.u !== x.arm) await act({ type: "xianWield", arm: arm.u }, `[BÍ CẢNH] Cầm ${name("gear", arm.id)} (hợp nhất cho tầng 1–${stuck + 1}: ${c.floors.slice(0, stuck + 1).map((f) => name("elements", f.el)).join(", ")})`);
+      const label = free ? "lượt miễn phí" : `lượt thêm, dùng 1 ${itemName(c.ticket)} — còn ${tickets - 1}`;
+      const ok = await act({ type: "xianSecret", spot: S.spot }, `[BÍ CẢNH] Vào ${c.name} (${label})`);
+      if (!ok) break;
+      x = (await getState()).x;
+      const l = x[S.key]?.last;
       if (l) {
         const got = Object.entries(l.give || {}).map(([k, n]) => `${n} ${itemName(k)}`);
         if (l.stones) got.push(`${l.stones} linh thạch`);
         log(`[BÍ CẢNH] ${c.name}: ${l.reached >= c.floors.length ? `qua cả ${c.floors.length} tầng` : `qua ${l.reached}/${c.floors.length} tầng, dừng ở tầng ${l.reached + 1} (${c.floors[l.reached].name})`}${got.length ? ` · nhận ${got.join(", ")}` : ""}${l.pills ? ` · uống ${l.pills} Hồi Xuân Đan` : ""}.`);
       }
     }
-    if (before && fresh.arm !== before && (x.arms || []).some((a) => a.u === before)) {
+    if (before && x.arm !== before && (x.arms || []).some((a) => a.u === before)) {
       await act({ type: "xianWield", arm: before }, `[BÍ CẢNH] Cầm lại ${name("gear", x.arms.find((a) => a.u === before).id)}`);
+      x = (await getState()).x;
     }
-    x = (await getState()).x;
   }
 }
 
@@ -488,6 +495,8 @@ function summarize(x, now) {
     secret: SECRET_SPOTS.filter((S) => X()[S.cat] && x[S.key] && stageIdx(x.realm, x.stage) >= X()[S.cat].stage).map((S) => ({
       name: X()[S.cat].name,
       free: x[S.key].free,
+      extra: x[S.key].extra,
+      tickets: x.bag?.[X()[S.cat].ticket] || 0,
       n: x[S.key].n,
       total: x[S.key].total,
       floors: X()[S.cat].floors.length,
