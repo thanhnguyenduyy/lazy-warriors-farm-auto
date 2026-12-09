@@ -187,7 +187,7 @@ async function getState() {
 }
 const X = () => catalog.XIAN;
 const lower = createLower({ api, act: (a, l) => act(a, l), log, settings });
-let fightingBoss = false; // đang đánh boss -> đọc chat thưa hơn (tránh "thao tác nhanh quá")
+let fightingBoss = false; // sắp / đang đánh boss -> tạm dừng phá trận + đọc chat (dồn hết lượt gọi cho boss)
 const siege = createSiege({
   fighting: () => fightingBoss,
   api,
@@ -625,9 +625,15 @@ async function bossFight(kind = "boss") {
   const B = F.cfg() || X().boss;
   const cooldown = B.cooldownMs;
   const grace = B.graceMs ?? 150;
+  // Nhịp gửi đòn: tự chỉnh trong [hồi chiêu − grace/2, hồi chiêu + 50]. Bị "chưa hồi chiêu" +15ms, 5 đòn liền OK −5ms
+  // (cân bằng — bản cũ +25 / −10 mỗi 15 đòn nên nhịp trôi dần lên trần 1,2 giây, mất ~150 đòn/trận — 09/12/2026).
   const minGap = cooldown - Math.floor(grace / 2);
-  const maxGap = cooldown + 200;
-  let gap = cooldown;
+  const maxGap = cooldown + 50;
+  let gap = minGap + 25;
+  let rttSum = 0;
+  let rttN = 0;
+  let lastLogAt = Date.now();
+  let lastLogHits = 0;
   let clockOff = view.now - Date.now(); // giờ server − giờ máy
   let armChecked = "";
   let stop = false;
@@ -705,29 +711,37 @@ async function bossFight(kind = "boss") {
     if (stop) break;
     lastSend = Date.now();
     try {
-      await api("POST", `${F.url}/hit`, {});
+      const data = await api("POST", `${F.url}/hit`, {});
+      rttSum += Date.now() - lastSend;
+      rttN += 1;
+      if (data?.boss) boss = data.boss; // đòn trả về trận mới nhất (HP, hạng)
       hits += 1;
       okStreak += 1;
-      if (okStreak >= 15 && gap > minGap) {
-        gap = Math.max(minGap, gap - 10);
+      if (okStreak >= 5 && gap > minGap) {
+        gap = Math.max(minGap, gap - 5);
         okStreak = 0;
       }
       if (hits % 60 === 0) {
         const m = boss.mine || {};
-        log(`${F.tag} Đã đánh ${hits} đòn (${((Date.now() - started) / hits / 1000).toFixed(2)} giây/đòn); boss còn ${boss.hp}/${boss.max}; tổng ${m.d} sát thương, hạng ${m.rank ?? "–"}.`);
+        const per = (Date.now() - lastLogAt) / (hits - lastLogHits) / 1000;
+        log(`${F.tag} Đã đánh ${hits} đòn (phút vừa rồi ${per.toFixed(2)} giây/đòn · nhịp ${gap}ms · mạng ~${Math.round(rttSum / Math.max(1, rttN))}ms · ${cdErr} lần sớm); boss còn ${boss.hp}/${boss.max}; tổng ${m.d} sát thương, hạng ${m.rank ?? "–"}.`);
+        lastLogAt = Date.now();
+        lastLogHits = hits;
+        rttSum = 0;
+        rttN = 0;
       }
     } catch (error) {
       okStreak = 0;
       if (/hồi chiêu/i.test(error.message)) {
         cdErr += 1;
-        gap = Math.min(maxGap, gap + 25);
-        lastSend = Date.now() - gap + 60; // bấm lại sau 60ms
+        gap = Math.min(maxGap, gap + 15);
+        lastSend = Date.now() - gap + 40; // bấm lại sau 40ms
       } else if (/bị hạ|rút lui|kết thúc|đã hết/i.test(error.message)) {
         stop = true;
       } else {
         if (error.message !== lastErr) log(`${F.tag} Lỗi đánh: ${error.message}`);
         lastErr = error.message;
-        lastSend = Date.now() + 1_000 - gap; // nghỉ 1 giây rồi đọc lại trận (có thể vừa bị gục)
+        lastSend = Date.now() + (/nhanh quá/i.test(error.message) ? 300 : 1_000) - gap; // nhanh quá: nghỉ 0,3 giây; lỗi khác: nghỉ 1 giây rồi đọc lại trận
         try {
           await refresh();
         } catch (_error) {}
@@ -775,6 +789,7 @@ async function main() {
         continue;
       }
       let busyBoss = false;
+      let nearBoss = false;
       for (const kind of Object.keys(FIGHTS)) {
         let view;
         try {
@@ -804,6 +819,8 @@ async function main() {
         }
         // Sắp tới giờ Boss: kiểm tra dày hơn, tạm dừng tác vụ thường
         if (b.phase === "soon" && b.from - view.now < 90_000) {
+          nearBoss = true;
+          fightingBoss = true; // tạm dừng phá trận / đọc chat từ ~90 giây trước boss tới hết trận
           if (bossDay[kind] !== `wait:${b.day}`) {
             bossDay[kind] = `wait:${b.day}`;
             if (b.from - view.now > 20_000) await measureArms(FIGHTS[kind].tag).catch((error) => log(`${FIGHTS[kind].tag} Đo vũ khí lỗi: ${error.message}`));
@@ -814,6 +831,7 @@ async function main() {
           break;
         }
       }
+      if (!busyBoss) fightingBoss = nearBoss; // không còn sắp / đang boss -> phá trận chạy lại
       if (busyBoss) continue;
       if (Date.now() >= nextNormal) {
         await normalRound();

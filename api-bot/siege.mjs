@@ -18,7 +18,7 @@ const RESERVE_QI = 2;
 // Trộm 2 ô cùng lúc: cặp đầu đúng giờ chín, cặp sau cách 1 giây
 const stealGap = () => 1_000;
 const firstDelay = () => 80;
-const CHAT_MS = 3_000; // đọc chat thế giới mỗi 3 giây (10 giây khi đang đánh boss)
+const CHAT_MS = 3_000; // đọc chat thế giới mỗi 3 giây (tạm dừng hẳn khi sắp / đang đánh boss)
 const BACKLASH_RE = /⚡\s*(.+?) phá trận động phủ của (.+?), bị Hộ sơn trận phản phệ/;
 
 export function createSiege({ api, log, settings, getState, name, sleep, inWindow, fighting = () => false }) {
@@ -329,10 +329,10 @@ export function createSiege({ api, log, settings, getState, name, sleep, inWindo
   async function loop() {
     for (;;) {
       try {
-        if (autoActive() && !manualBusy) {
+        if (autoActive() && !manualBusy && !fighting()) {
           const opts = { doBreak: settings.tasks.siege, doSteal: settings.tasks.steal };
           if (Date.now() >= nextChat) {
-            nextChat = Date.now() + (fighting() ? 10_000 : CHAT_MS);
+            nextChat = Date.now() + CHAT_MS;
             await exclusive(() => checkChat(opts));
           }
           if (Date.now() >= nextScan) {
