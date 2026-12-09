@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#12131a">
-<title>Farm Bot</title>
+<title>Gemini</title>
 <style>
   :root { --bg:#12131a; --card:#1c1e28; --line:#2c2f3d; --text:#ecebf3; --muted:#9a9cb0; --ok:#3fb27f; --acc:#7c6cff; }
   * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
@@ -59,7 +59,7 @@
 <body>
 <header>
   <div class="top">
-    <h1>🌾 Farm Bot</h1>
+    <h1>🌾 Gemini</h1>
     <span id="mode" class="pill">…</span>
     <span id="state" class="pill">…</span>
   </div>
@@ -143,12 +143,12 @@
       <ul>
         <li>Chạy trên máy chủ <b>24/7</b> — tắt máy tính, tắt điện thoại vẫn chạy.</li>
         <li><b>Mỗi phút</b> kiểm tra 1 lượt: cái nào xong thì thu, chỗ nào trống thì làm tiếp.</li>
-        <li><b>Boss tông 21:00</b>: đánh như Boss Tiên giới (đổi vũ khí khắc hệ, ~1 giây/đòn) nhưng <b>không uống đan</b> (bot tắt "Tự uống" trước trận).</li>
-        <li><b>Boss 20:30</b>: tự đổi vũ khí khắc hệ, đánh ~1 giây/đòn tới khi boss bị hạ / 21:00 (tạm ngưng việc khác). <b>Đừng bật AUTO trên trang game cùng lúc</b> — chung 1 hồi chiêu nên không thêm đòn nào. Bot bật "Tự uống" Hồi Xuân Đan (HP &lt; 50%) và luyện bù cho đủ số viên chọn ở Tùy chọn (lò ưu tiên luyện Hồi Xuân trước Tụ Khí khi thiếu).</li>
+        <li><b>Boss tông 21:00</b>: đánh như Boss Tiên giới (chọn vũ khí mạnh nhất theo hệ, ~1 giây/đòn) nhưng <b>không uống đan</b> (bot tắt "Tự uống" trước trận).</li>
+        <li><b>Boss 20:30</b>: ~1–2 phút trước giờ boss bot cầm thử từng vũ khí để đọc Công kích + Chí mạng thật; boss lộ hệ thì cầm cây mạnh nhất (tính cả khắc ×1,2 / bị khắc ×0,8) trước đòn đầu; hết trận cầm lại cây mạnh nhất (cho phá trận); đánh ~1 giây/đòn tới khi boss bị hạ / 21:00 (tạm ngưng việc khác). <b>Đừng bật AUTO trên trang game cùng lúc</b> — chung 1 hồi chiêu nên không thêm đòn nào. Bot bật "Tự uống" Hồi Xuân Đan (HP &lt; 50%) và luyện bù cho đủ số viên chọn ở Tùy chọn (lò ưu tiên luyện Hồi Xuân trước Tụ Khí khi thiếu).</li>
         <li><b>Bí cảnh</b> (mặc định tắt): mỗi ngày vào hết lượt: lượt miễn phí trước, rồi các lượt thêm (mỗi lượt tốn 1 Truyền Tống Phù, hết phù thì dừng). Game tính trọn các tầng trong 1 lần bấm nên không đổi vũ khí giữa tầng được — bot cầm sẵn vũ khí hợp nhất cho các tầng phải qua (tính khắc/bị khắc từ tầng 1 tới tầng bị chặn lượt trước), vào xong cầm lại vũ khí cũ, ghi kết quả vào Nhật ký.</li>
         <li><b>Phá trận</b> (2 công tắc, mặc định tắt; tự động 05:00–24:00): nghe chat thế giới ~3 giây/lần (10 giây khi đang đánh boss) — ai bị phản phệ ở động phủ nào thì xem ngay và phá liền nếu đủ điều kiện (không chờ giờ chín, vì người khác đang đánh); quét cả bảng mỗi 30 giây. Trận độ bền ≤ 2 đòn thường thì phá; ≤ 2 đòn có phù thì đốt 1 Phá Trận Phù rồi phá (hết phù thì chỉ phá ≤ 2 đòn thường). Phá chủ yếu để lấy cống hiến (phá ngay); riêng động phủ đã biết giờ chín (xem Lịch ruộng chín) và chín trong 3 giờ tới thì giữ lại, phá trước giờ chín ~8 phút (trận mở 10 phút nên lúc chín trận vẫn mở; phá sớm để giành trước người khác) — vừa có cống hiến vừa trộm. Ruộng chín ngay sau lúc trận đóng thì hẹn phá lại đúng lúc trận đóng. Linh lực ít: không tiêu 2 linh lực cuối vào phá lấy cống hiến khi có động phủ sắp chín trong 1 giờ tới. Phá xong trộm các ô chín theo cặp (2 ô cùng lúc đúng giờ chín, cặp sau cách 1 giây); ô sắp chín trong 10 phút trận mở thì hẹn giờ trộm. Hết linh lực / trọng thương thì chỉ trộm. Mỗi đòn 10% bị phản phệ.</li>
         <li><b>⚔ Phá ngay / 🤲 Trộm ngay</b>: làm liền, không cần giờ, kết quả xem Nhật ký (lọc "Phá/Trộm").</li>
-        <li><b>Săn yêu thú</b> (mặc định tắt): chỉ săn lúc <b>8:00 sáng</b> — đánh liền hết lượt trong ngày rồi nghỉ; đổi vũ khí khắc hệ; không uống đan, không bỏ chạy. Đổi giờ trong Tùy chọn.</li>
+        <li><b>Săn yêu thú</b> (mặc định tắt): chỉ săn lúc <b>8:00 sáng</b> — đánh liền hết lượt trong ngày rồi nghỉ; chọn vũ khí mạnh nhất theo hệ yêu thú (đo chỉ số thật), săn xong cầm lại cây mạnh nhất; không uống đan, không bỏ chạy. Đổi giờ trong Tùy chọn.</li>
         <li>Thiếu xu / nguyên liệu thì bỏ qua, không tự mua.</li>
       </ul>
 

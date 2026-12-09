@@ -300,31 +300,23 @@ const stageIdx = (r, st = 0) => {
   for (let i = 0; i < r; i += 1) n += X().stageNames[X().realms[i].stages].length;
   return n;
 };
-/** Vũ khí cho chuỗi tầng phải đánh qua (tầng 1 → tầng bị chặn): điểm = sát thương × khắc/bị khắc cộng dồn các tầng */
-function armForFloors(x, floors) {
-  const E = X().elements;
-  const M = X().elemMul || { win: 1.2, lose: 0.8 };
-  const score = (a) => {
-    const el = X().gear[a.id]?.el;
-    const base = (a.dmg || 1) * (1 + (a.crit || 0) * 0.5);
-    return floors.reduce((sum, f) => sum + base * (E[el]?.beats === f.el ? M.win : E[f.el]?.beats === el ? M.lose : 1), 0);
-  };
-  return (x.arms || []).filter((a) => X().gear[a.id]?.slot === "weapon").sort((a, b) => score(b) - score(a))[0];
-}
 async function doSecret(x) {
   for (const S of SECRET_SPOTS) {
     const c = X()[S.cat];
     if (!c || !x[S.key]) continue;
     if (stageIdx(x.realm, x.stage) < c.stage) continue; // chưa mở
-    const before = x.arm;
+    let used = false;
     for (let run = 0; run < 6; run += 1) {
       const v = x[S.key];
       const tickets = x.bag?.[c.ticket] || 0;
       const free = v.free > 0;
       if (!free && !(v.extra > 0 && tickets > 0)) break; // hết lượt miễn phí + hết lượt thêm / hết Truyền Tống Phù
+      if (!used) await measureArms("[BÍ CẢNH]").catch((error) => log(`[BÍ CẢNH] Đo vũ khí lỗi: ${error.message}`));
+      used = true;
+      x = (await getState()).x;
       const stuck = Math.min(v.last?.reached ?? 0, c.floors.length - 1);
-      const arm = armForFloors(x, c.floors.slice(0, stuck + 1));
-      if (arm && arm.u !== x.arm) await act({ type: "xianWield", arm: arm.u }, `[BÍ CẢNH] Cầm ${name("gear", arm.id)} (hợp nhất cho tầng 1–${stuck + 1}: ${c.floors.slice(0, stuck + 1).map((f) => name("elements", f.el)).join(", ")})`);
+      const els = c.floors.slice(0, stuck + 1).map((f) => f.el);
+      await wieldBest(x, els, "[BÍ CẢNH]", `Hợp nhất cho tầng 1–${stuck + 1} (${els.map((e) => name("elements", e)).join(", ")})`);
       const label = free ? "lượt miễn phí" : `lượt thêm, dùng 1 ${itemName(c.ticket)} — còn ${tickets - 1}`;
       const ok = await act({ type: "xianSecret", spot: S.spot }, `[BÍ CẢNH] Vào ${c.name} (${label})`);
       if (!ok) break;
@@ -336,8 +328,8 @@ async function doSecret(x) {
         log(`[BÍ CẢNH] ${c.name}: ${l.reached >= c.floors.length ? `qua cả ${c.floors.length} tầng` : `qua ${l.reached}/${c.floors.length} tầng, dừng ở tầng ${l.reached + 1} (${c.floors[l.reached].name})`}${got.length ? ` · nhận ${got.join(", ")}` : ""}${l.pills ? ` · uống ${l.pills} Hồi Xuân Đan` : ""}.`);
       }
     }
-    if (before && x.arm !== before && (x.arms || []).some((a) => a.u === before)) {
-      await act({ type: "xianWield", arm: before }, `[BÍ CẢNH] Cầm lại ${name("gear", x.arms.find((a) => a.u === before).id)}`);
+    if (used) {
+      await wieldBest((await getState()).x, [], "[BÍ CẢNH]", "Xong — vũ khí mạnh nhất");
       x = (await getState()).x;
     }
   }
@@ -390,6 +382,7 @@ async function doHunt(x, now, manual = false) {
   huntBusy = true;
   try {
     if (manual) log(`[SĂN] Bấm Săn ngay: đánh liền ${live ? "trận đang dở + " : ""}${x.huntsLeft} lượt.`);
+    if (!live) await measureArms("[SĂN]").catch((error) => log(`[SĂN] Đo vũ khí lỗi: ${error.message}`));
     // Đánh liền hết lượt (tự động: trong khung giờ)
     for (let i = 0; i < 20 && !stopping && !settings.paused && (manual || settings.tasks.hunt); i += 1) {
       const fresh = i === 0 ? { now, x } : await getState();
@@ -398,6 +391,8 @@ async function doHunt(x, now, manual = false) {
       if (!stillLive && ((fresh.x.huntsLeft || 0) <= 0 || (!manual && h !== settings.huntFrom))) break;
       await huntOnce(fresh.x, fresh.now);
     }
+    const after = await getState();
+    if (!after.x.hunt) await wieldBest(after.x, [], "[SĂN]", "Săn xong — vũ khí mạnh nhất");
   } finally {
     huntBusy = false;
   }
@@ -430,12 +425,7 @@ async function huntFight() {
     // Đổi vũ khí khắc hệ yêu thú (hệ ngẫu nhiên mỗi trận)
     if (h.el && armChecked !== h.el) {
       armChecked = h.el;
-      const { win, arm } = counterArm(x, h.el);
-      if (arm && x.arm !== arm.u) {
-        await act({ type: "xianWield", arm: arm.u }, `[SĂN] Đổi sang ${name("gear", arm.id)} khắc hệ ${name("elements", h.el)}`);
-      } else if (!arm) {
-        log(`[SĂN] Không có vũ khí hệ ${name("elements", win)} để khắc ${name("elements", h.el)}.`);
-      }
+      await wieldBest(x, [h.el], "[SĂN]", `Hệ ${name("elements", h.el)} — vũ khí mạnh nhất`);
     }
     try {
       const data = await api("POST", "/api/farm/act", { type: "xianHit" });
@@ -565,12 +555,59 @@ const bossSummaryDone = {};
 const bossCantLogged = {};
 const itemName = (k) => X().mats?.[k]?.name ?? X().cores?.[k]?.name ?? X().herbs?.[k]?.name ?? X().pills?.[k]?.name ?? k;
 
-function counterArm(x, bossEl) {
-  const win = Object.keys(X().elements).find((k) => X().elements[k].beats === bossEl);
-  const arms = (x.arms || [])
-    .filter((a) => X().gear[a.id]?.el === win && X().gear[a.id]?.slot === "weapon")
-    .sort((a, b) => b.dmg - a.dmg || b.q - a.q);
-  return { win, arm: arms[0] };
+// ---------- Chọn vũ khí theo chỉ số THẬT ----------
+// Cầm thử từng vũ khí (ngoài trận), đọc Công kích + Chí mạng game tính (đã gồm cường hóa, phẩm, trang bị khác),
+// rồi điểm = công × (1 + chí mạng × (hệ số chí mạng − 1)) × khắc hệ (×1,2) / bị khắc (×0,8). Đo lại khi đổi đồ / lên cấp / sau 3 giờ.
+let armStats = null; // { sig, at, list: [{ u, id, el, atk, crit }] }
+const armSig = (x) => JSON.stringify([(x.arms || []).map((a) => [a.u, a.id]), x.enh, x.realm, x.stage, { ...x.equip, weapon: null }]);
+const weaponsOf = (x) => (x.arms || []).filter((a) => X().gear[a.id]?.slot === "weapon");
+function elemFactor(armEl, foeEl) {
+  if (!foeEl || !armEl) return 1;
+  const E = X().elements;
+  const M = X().elemMul || { win: 1.2, lose: 0.8 };
+  return E[armEl]?.beats === foeEl ? M.win : E[foeEl]?.beats === armEl ? M.lose : 1;
+}
+function armScores(x, foeEls = []) {
+  const critMul = X().hunt?.critMul ?? 1.5;
+  const owned = weaponsOf(x);
+  const measured = armStats?.list?.filter((m) => owned.some((a) => a.u === m.u));
+  const rows = measured?.length === owned.length && owned.length
+    ? measured.map((m) => ({ ...m, base: m.atk * (1 + m.crit * (critMul - 1)) }))
+    : owned.map((a) => ({ u: a.u, id: a.id, el: X().gear[a.id]?.el, base: (a.dmg || 1) * (1 + 0.05 * (x.enh?.[a.id] || 0)) * (1 + (a.crit || 0) * (critMul - 1)) })); // chưa đo: ước lượng
+  const els = foeEls.length ? foeEls : [null];
+  return rows.map((r) => ({ ...r, score: els.reduce((sum, el) => sum + r.base * elemFactor(r.el, el), 0) / els.length })).sort((a, b) => b.score - a.score);
+}
+async function measureArms(tag) {
+  let { x } = await getState();
+  if (armStats && armStats.sig === armSig(x) && Date.now() - armStats.at < 3 * 3600_000) return;
+  if (settings.dryRun || weaponsOf(x).length < 2) return;
+  const list = [];
+  for (const a of weaponsOf(x)) {
+    try {
+      if (x.arm !== a.u) {
+        await api("POST", "/api/farm/act", { type: "xianWield", arm: a.u });
+        x = (await getState()).x;
+      }
+      list.push({ u: a.u, id: a.id, el: X().gear[a.id]?.el, atk: x.stats?.atk ?? 0, crit: x.stats?.crit ?? 0 });
+    } catch (error) {
+      log(`${tag} Thử ${name("gear", a.id)} lỗi: ${error.message}`);
+    }
+  }
+  if (!list.length) return;
+  armStats = { sig: armSig(x), at: Date.now(), list };
+  log(`${tag} Đo vũ khí (chỉ số thật): ${list.map((m) => `${name("gear", m.id)} công ${m.atk}, chí mạng ${Math.round(m.crit * 1000) / 10}%`).join(" · ")}.`);
+  await wieldBest(x, [], tag, "mạnh nhất");
+}
+/** Cầm vũ khí điểm cao nhất cho các hệ đối thủ (rỗng = không theo hệ). Trả về dòng tóm tắt. */
+async function wieldBest(x, foeEls, tag, why) {
+  const best = armScores(x, foeEls)[0];
+  if (!best) return null;
+  if (x.arm === best.u) {
+    log(`${tag} ${why}: đang cầm ${name("gear", best.id)}.`);
+    return best;
+  }
+  await act({ type: "xianWield", arm: best.u }, `${tag} ${why}: cầm ${name("gear", best.id)}`);
+  return best;
 }
 
 /**
@@ -621,10 +658,7 @@ async function bossFight(kind = "boss") {
     if (boss.el && armChecked !== boss.el) {
       armChecked = boss.el;
       const { x } = await getState();
-      const { win, arm } = counterArm(x, boss.el);
-      if (!arm) log(`${F.tag} Hệ ${name("elements", boss.el)}: không có vũ khí hệ ${name("elements", win)}.`);
-      else if (x.arm === arm.u) log(`${F.tag} Hệ ${name("elements", boss.el)}: đang cầm ${name("gear", arm.id)} (khắc).`);
-      else await act({ type: "xianWield", arm: arm.u }, `${F.tag} Đổi sang ${name("gear", arm.id)} khắc hệ ${name("elements", boss.el)}`);
+      await wieldBest(x, [boss.el], F.tag, `Hệ ${name("elements", boss.el)} — vũ khí mạnh nhất`);
     }
     if (!lowLogged && boss.max && boss.hp <= boss.max * 0.03) {
       lowLogged = true;
@@ -702,6 +736,9 @@ async function bossFight(kind = "boss") {
   }
   await watcher;
   if (stopMsg) log(stopMsg);
+  try {
+    await wieldBest((await getState()).x, [], F.tag, "Hết trận — vũ khí mạnh nhất (cho phá trận)");
+  } catch (_error) {}
 
   const end = (await api("GET", F.url)).boss;
   if (bossSummaryDone[kind] !== end.day) {
@@ -769,6 +806,7 @@ async function main() {
         if (b.phase === "soon" && b.from - view.now < 90_000) {
           if (bossDay[kind] !== `wait:${b.day}`) {
             bossDay[kind] = `wait:${b.day}`;
+            if (b.from - view.now > 20_000) await measureArms(FIGHTS[kind].tag).catch((error) => log(`${FIGHTS[kind].tag} Đo vũ khí lỗi: ${error.message}`));
             log(`${FIGHTS[kind].tag} Sắp xuất hiện lúc ${new Date(b.from).toLocaleTimeString("vi-VN", { timeZone: TZ })}; chờ.`);
           }
           await sleep(Math.max(50, Math.min(2_000, b.from - view.now + 30))); // vào trận đúng giây xuất hiện
