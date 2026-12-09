@@ -180,9 +180,11 @@ async function act(action, label) {
   }
 }
 
+let lastX = null; // trạng thái Tiên giới đọc gần nhất (vào trận boss dùng luôn, khỏi đọc lại lúc máy chủ đông)
 async function getState() {
   const data = await api("GET", "/api/farm");
   if (data.catalog) catalog = data.catalog;
+  if (data.me?.xian) lastX = data.me.xian;
   return { now: data.now, x: data.me?.xian };
 }
 const X = () => catalog.XIAN;
@@ -606,8 +608,30 @@ async function wieldBest(x, foeEls, tag, why) {
     log(`${tag} ${why}: đang cầm ${name("gear", best.id)}.`);
     return best;
   }
-  await act({ type: "xianWield", arm: best.u }, `${tag} ${why}: cầm ${name("gear", best.id)}`);
+  const ok = await act({ type: "xianWield", arm: best.u }, `${tag} ${why}: cầm ${name("gear", best.id)}`);
+  if (ok) {
+    x.arm = best.u;
+    if (lastX) lastX.arm = best.u;
+  }
   return best;
+}
+
+/** Chuẩn bị trước giờ boss (lúc máy chủ còn rảnh): đo vũ khí + cầm cây mạnh nhất, bật/tắt Tự uống Hồi Xuân Đan */
+const bossPrep = {};
+async function prepBoss(kind, day) {
+  const F = FIGHTS[kind];
+  await measureArms(F.tag).catch((error) => log(`${F.tag} Đo vũ khí lỗi: ${error.message}`));
+  try {
+    const { x } = await getState();
+    await wieldBest(x, [], F.tag, "Chuẩn bị (chưa lộ hệ) — vũ khí mạnh nhất");
+    const want = F.heal && settings.healKeep > 0;
+    if (Boolean(x.bossAuto) !== want) {
+      await act({ type: "xianBossAuto", on: want }, `${F.tag} ${want ? "Bật" : "Tắt"} Tự uống Hồi Xuân Đan (đang có ${pillCount(x, HEAL_PILL)} viên)`);
+    } else log(`${F.tag} Tự uống Hồi Xuân Đan: ${want ? `BẬT (có ${pillCount(x, HEAL_PILL)} viên)` : "TẮT"}.`);
+    bossPrep[kind] = day;
+  } catch (error) {
+    log(`${F.tag} Chuẩn bị lỗi: ${error.message}`);
+  }
 }
 
 /**
@@ -616,9 +640,9 @@ async function wieldBest(x, foeEls, tag, why) {
  *   Server cho lệch graceMs nên nhịp tự rút xuống tới hồi chiêu − grace/2; gặp "Chưa hồi chiêu" thì nới ra và bấm lại sau 60ms.
  * - Vòng XEM chạy song song: đọc HP boss mỗi 3 giây (1 giây khi boss còn ≤ 3% HP), đổi vũ khí khắc hệ, phát hiện bị gục / hết trận.
  */
-async function bossFight(kind = "boss") {
+async function bossFight(kind = "boss", seen = null) {
   const F = FIGHTS[kind];
-  let view = await api("GET", F.url);
+  let view = seen || (await api("GET", F.url)); // vòng chính vừa đọc trận -> dùng luôn
   let boss = view.boss;
   bossDay[kind] = boss.day;
   log(`${F.tag} Vào trận ${boss.name} (cấp ${boss.lv}).`);
@@ -646,8 +670,8 @@ async function bossFight(kind = "boss") {
   let lastErr = "";
   const started = Date.now();
 
-  async function refresh() {
-    view = await api("GET", F.url);
+  async function refresh(fetch = true) {
+    if (fetch) view = await api("GET", F.url);
     boss = view.boss;
     status[kind] = boss;
     clockOff = view.now - Date.now();
@@ -663,7 +687,7 @@ async function bossFight(kind = "boss") {
     // Chọn vũ khí khắc hệ khi hệ được tiết lộ
     if (boss.el && armChecked !== boss.el) {
       armChecked = boss.el;
-      const { x } = await getState();
+      const x = lastX || (await getState()).x; // dùng trạng thái đã có (đo trước giờ boss) — vào trận nhanh hơn
       await wieldBest(x, [boss.el], F.tag, `Hệ ${name("elements", boss.el)} — vũ khí mạnh nhất`);
     }
     if (!lowLogged && boss.max && boss.hp <= boss.max * 0.03) {
@@ -672,7 +696,7 @@ async function bossFight(kind = "boss") {
     }
   }
 
-  try {
+  if (bossPrep[kind] !== boss.day) try {
     const { x } = await getState();
     const want = F.heal && settings.healKeep > 0;
     if (Boolean(x.bossAuto) !== want) {
@@ -681,7 +705,7 @@ async function bossFight(kind = "boss") {
   } catch (error) {
     log(`${F.tag} Không bật được Tự uống: ${error.message}`);
   }
-  await refresh();
+  await refresh(false); // dùng luôn trận vừa đọc lúc vào
   const watcher = (async () => {
     while (!stop) {
       await sleep(lowLogged ? 1_000 : 3_000);
@@ -810,7 +834,7 @@ async function main() {
           }
           fightingBoss = true;
           try {
-            await bossFight(kind);
+            await bossFight(kind, view);
           } finally {
             fightingBoss = false;
           }
@@ -823,7 +847,7 @@ async function main() {
           fightingBoss = true; // tạm dừng phá trận / đọc chat từ ~90 giây trước boss tới hết trận
           if (bossDay[kind] !== `wait:${b.day}`) {
             bossDay[kind] = `wait:${b.day}`;
-            if (b.from - view.now > 20_000) await measureArms(FIGHTS[kind].tag).catch((error) => log(`${FIGHTS[kind].tag} Đo vũ khí lỗi: ${error.message}`));
+            if (b.from - view.now > 20_000) await prepBoss(kind, b.day);
             log(`${FIGHTS[kind].tag} Sắp xuất hiện lúc ${new Date(b.from).toLocaleTimeString("vi-VN", { timeZone: TZ })}; chờ.`);
           }
           await sleep(Math.max(50, Math.min(2_000, b.from - view.now + 30))); // vào trận đúng giây xuất hiện
