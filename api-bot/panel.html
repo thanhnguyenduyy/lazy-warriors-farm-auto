@@ -323,7 +323,7 @@
       row("Để dành chốt hạ 23:55", `<select data-reserve="1">${[[0, "Không"], [1, "1 lượt (nên dùng)"], [2, "2 lượt"]].map(([v, l]) => `<option value="${v}" ${v === st.arenaReserve ? "selected" : ""}>${l}</option>`).join("")}</select>`));
     once("#xTasks", JSON.stringify(st.tasks), Object.entries(XTASKS).map(([k, l]) => sw(l, `data-xtask="${k}"`, st.tasks[k])).join(""));
     if (ch.herbs) once("#xChoices", JSON.stringify([st.herb, st.pill, st.place, st.beast, st.huntFrom, st.healKeep]), [
-      row("Cây Linh điền", `<select data-x="herb">${opt(ch.herbs, st.herb)}</select>`),
+      row("Cây Linh điền", `<select data-x="herb">${opt(ch.herbs, st.herb, [{ id: "auto", name: "Tự động theo nhu cầu (nên dùng)" }])}</select>`),
       row("Đan luyện", `<select data-x="pill">${opt(ch.pills, st.pill)}</select>`),
       row("Nơi tầm bảo", `<select data-x="place">${opt(ch.places, st.place)}</select>`),
       row("Yêu thú săn", `<select data-x="beast">${opt(ch.beasts || [], st.beast, [{ id: "auto", name: "Tự động (mạnh nhất)" }])}</select>`),

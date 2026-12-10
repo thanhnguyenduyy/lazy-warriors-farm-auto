@@ -40,7 +40,8 @@ const SETTINGS_FILE = conf("SETTINGS_FILE", path.join(dir, "settings.json"));
 const settings = {
   dryRun: on("DRY_RUN", true),
   paused: false,
-  herb: conf("XIAN_HERB", "linh_thao"), // Linh Thảo
+  herb: conf("XIAN_HERB", "auto"), // auto = trồng theo nhu cầu (doField); hoặc id cây cố định
+  herbTargets: { thanh_tam: 20, xich_qua: 12, ngoc_lo: 10, linh_truc: 30 }, // mức giữ trong kho (cây nguyên liệu của đan luyện tự tính = 1 ngày lò)
   pill: conf("XIAN_PILL", "tu_khi"), // Tụ Khí Đan
   place: conf("XIAN_PLACE", "linh_son"), // Linh Sơn
   tasks: {
@@ -235,14 +236,56 @@ async function doField(x, now) {
     await act({ type: "xianHarvestAll" }, `Linh điền: thu hết ${ripe} ô`);
     if (!settings.dryRun) ({ x } = await getState());
   }
-  const empty = x.field.filter((p) => !p).length + (settings.dryRun ? ripe : 0);
-  if (!empty) return;
-  const herb = X().herbs[settings.herb];
-  if (!herb) return log(`[BOT] Không có cây "${settings.herb}".`);
-  if (x.stones < herb.seed * empty) {
-    return log(`[BOT] Linh điền: thiếu linh thạch để gieo ${empty} ô ${herb.name}.`);
+  const emptyIdx = x.field.map((p, i) => (!p || (settings.dryRun && now >= p.readyAt) ? i : -1)).filter((i) => i >= 0);
+  if (!emptyIdx.length) return;
+  if (settings.herb !== "auto") {
+    const herb = X().herbs[settings.herb];
+    if (!herb) return log(`[BOT] Không có cây "${settings.herb}".`);
+    if (x.stones < herb.seed * emptyIdx.length) return log(`[BOT] Linh điền: thiếu linh thạch để gieo ${emptyIdx.length} ô ${herb.name}.`);
+    await act({ type: "xianPlantAll", herb: settings.herb }, `Linh điền: gieo hết ${emptyIdx.length} ô ${herb.name}`);
+    return;
   }
-  await act({ type: "xianPlantAll", herb: settings.herb }, `Linh điền: gieo hết ${empty} ô ${herb.name}`);
+  const plan = herbPlan(x, emptyIdx.length);
+  if (!plan.picks.length) return log("[BOT] Linh điền: không có cây nào gieo được.");
+  const cost = plan.picks.reduce((sum, id) => sum + X().herbs[id].seed, 0);
+  if (x.stones < cost) return log(`[BOT] Linh điền: thiếu linh thạch (${x.stones}/${cost}) để gieo ${emptyIdx.length} ô.`);
+  const counts = {};
+  for (const id of plan.picks) counts[id] = (counts[id] || 0) + 1;
+  const what = Object.entries(counts).map(([id, n]) => `${n} ô ${name("herbs", id)}`).join(" + ");
+  const why = plan.status.map((t) => `${name("herbs", t.id)} ${t.have}/${t.target}`).join(", ");
+  if (Object.keys(counts).length === 1) {
+    await act({ type: "xianPlantAll", herb: plan.picks[0] }, `Linh điền: gieo ${what} (kho+đang trồng: ${why})`);
+    return;
+  }
+  log(`[TIÊN GIỚI] Linh điền theo nhu cầu: ${what} (kho+đang trồng: ${why}).`);
+  for (let i = 0; i < emptyIdx.length; i += 1) {
+    await act({ type: "xianPlant", plot: emptyIdx[i], herb: plan.picks[i] }, `Linh điền: gieo ô ${emptyIdx[i] + 1} ${name("herbs", plan.picks[i])}`);
+  }
+}
+// Chọn cây cho từng ô trống theo NHU CẦU (không theo "kho ít nhất"):
+// 1) cây nguyên liệu của đan đang luyện (Tụ Khí Đan -> Linh Thảo) giữ đủ 1 ngày lò; 2) cây khác dưới mức settings.herbTargets (thiếu nhiều nhất trước);
+// 3) đủ hết -> lại trồng cây của đan đang luyện. Tính cả số cây sẽ thu từ ô đang trồng.
+const herbOpen = (x, h) => !h.soon && stageIdx(x.realm, x.stage) >= stageIdx(h.realm || 0, h.stage ?? 0);
+function herbPlan(x, slots) {
+  const H = X().herbs;
+  const have = {};
+  for (const id of Object.keys(H)) have[id] = x.bag?.[id] || 0;
+  for (const p of x.field) if (p && H[p.herb]) have[p.herb] += H[p.herb].yield;
+  const pill = X().pills[settings.pill];
+  const brewsPerDay = pill?.time ? Math.floor(86400 / pill.time) : 0;
+  const main = Object.entries(pill?.input || {}).filter(([id]) => H[id] && herbOpen(x, H[id])).map(([id, n]) => ({ id, target: n * brewsPerDay, main: true }));
+  const extra = Object.entries(settings.herbTargets || {}).filter(([id]) => H[id] && herbOpen(x, H[id]) && !main.some((m) => m.id === id)).map(([id, target]) => ({ id, target }));
+  const fallback = main[0]?.id ?? Object.keys(H).find((id) => herbOpen(x, H[id]));
+  const status = [...main, ...extra].map((t) => ({ ...t, have: have[t.id] }));
+  const picks = [];
+  for (let i = 0; i < slots; i += 1) {
+    const low = (list) => list.filter((t) => have[t.id] < t.target).sort((a, b) => have[a.id] / a.target - have[b.id] / b.target)[0];
+    const pick = low(main)?.id ?? low(extra)?.id ?? fallback;
+    if (!pick) break;
+    picks.push(pick);
+    have[pick] += H[pick].yield;
+  }
+  return { picks, status };
 }
 
 const HEAL_PILL = "hoi_xuan";
@@ -1139,6 +1182,7 @@ async function startPanel() {
           for (const key of ["herb", "pill", "place"]) {
             if (typeof body[key] === "string" && catalog && X()[`${key}s`]?.[body[key]]) settings[key] = body[key];
           }
+          if (body.herb === "auto") settings.herb = "auto";
           if (typeof body.xianEnabled === "boolean") settings.xianEnabled = body.xianEnabled;
           const lo = body.lower;
           if (lo && typeof lo === "object") {
