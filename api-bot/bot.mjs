@@ -6,6 +6,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { createLower, defaultLowerSettings, LOWER_TASKS } from "./lower.mjs";
 import { createSiege } from "./siege.mjs";
+import { fitModel, keepSamples, planArena, prizeOf, samplesFrom } from "./arena.mjs";
 
 // ---------- Cấu hình ----------
 const dir = path.dirname(fileURLToPath(import.meta.url));
@@ -54,6 +55,7 @@ const settings = {
     hunt: on("TASK_HUNT", false), // Săn yêu thú — mặc định TẮT
     siege: on("TASK_SIEGE", false), // Tự động PHÁ trận (phá xong trộm luôn) — mặc định TẮT
     steal: on("TASK_STEAL", false), // Tự động TRỘM ở động phủ đang mở — mặc định TẮT
+    arena: on("TASK_ARENA"), // Luận kiếm: tối Chủ nhật tự đánh hết lượt để lên hạng (quà tuần chốt cuối CN) + thứ Hai nhận quà
   },
   healKeep: Number(conf("BOSS_HEAL_KEEP", 6)), // giữ sẵn N viên Hồi Xuân Đan cho boss + bật "Tự uống" (0 = tắt)
   siegeMode: conf("SIEGE_MODE", "two"), // two = tối đa 2 đòn (có phù thì 2 đòn có phù) · fixed = độ bền ≤ siegeMaxHp
@@ -64,6 +66,8 @@ const settings = {
   siegeTo: Number(conf("SIEGE_TO_HOUR", 24)), // tới 24:00
   beast: conf("XIAN_BEAST", "auto"), // auto = con mạnh nhất đã mở
   huntFrom: Number(conf("HUNT_FROM_HOUR", 8)), // CHỈ săn trong khung giờ này (8:00–8:59 giờ VN), đánh liền hết lượt
+  arenaAt: Number(conf("ARENA_AT_MIN", 23 * 60 + 40)), // giờ đánh Luận kiếm tối CN (phút trong ngày, mặc định 23:40)
+  arenaSamples: [], // các đòn đã thấy trong trận Luận kiếm (học công thức sát thương)
   xianEnabled: on("XIAN_ENABLED"),
   lower: { ...defaultLowerSettings(), enabled: on("LOWER_ENABLED") },
 };
@@ -456,7 +460,7 @@ async function huntFight() {
   }
 }
 
-export const status = { xian: null, boss: null, sboss: null, updatedAt: 0 };
+export const status = { xian: null, boss: null, sboss: null, arena: null, updatedAt: 0 };
 function summarize(x, now) {
   const plots = x.field.filter(Boolean);
   status.xian = {
@@ -794,6 +798,155 @@ let nextNormal = 0;
 export function runNow() {
   nextNormal = 0;
 }
+// ---------- Luận kiếm đài ----------
+// Quà tuần chốt cuối Chủ nhật -> tối CN (settings.arenaAt, mặc định 23:40: muộn để người khác ít thời gian đánh lại, vẫn dư giờ thử lại)
+// đánh hết lượt theo kế hoạch tối ưu (arena.mjs: học công thức sát thương từ trận thật + mô phỏng + quy hoạch động);
+// thứ Hai mở Luận kiếm đài để nhận quà. Thua không mất hạng -> luôn đánh hết lượt. Không tính ngũ hành -> cầm cây Công/Chí mạng cao nhất.
+const ARENA_URL = "/api/farm/xian/arena";
+const ARENA_TAG = "[LUẬN KIẾM]";
+const arenaDone = { fight: null, claim: null, tries: 0, nextTry: 0, seen: 0 };
+let arenaBusy = false;
+const weekdayVN = (t = Date.now()) => new Date(t).toLocaleDateString("en-US", { timeZone: TZ, weekday: "short" }); // Sun, Mon, ...
+const minuteVN = (t = Date.now()) => {
+  const [h, m] = new Date(t).toLocaleTimeString("en-GB", { timeZone: TZ, hour: "2-digit", minute: "2-digit", hour12: false }).split(":").map(Number);
+  return (h % 24) * 60 + m;
+};
+const hhmm = (m) => `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
+const pctTxt = (p) => `${Math.round(p * 100)}%`;
+const arenaCfg = () => X().arena;
+const critMulOf = () => X().hunt?.critMul ?? 1.5;
+// Bảng xếp hạng đầy đủ nhất có được: top (tối đa `show` người) + 5 đối thủ + chính mình
+function arenaLadder(d) {
+  const m = new Map();
+  for (const r of [...(d.top || []), ...(d.targets || []), d.mine && d.rank ? { ...d.mine, rank: d.rank } : null]) if (r?.rank) m.set(r.rank, r);
+  return [...m.values()].sort((a, b) => a.rank - b.rank);
+}
+function arenaStatusFrom(d, extra = {}) {
+  status.arena = { ...(status.arena || {}), rank: d.rank, size: d.size, left: d.left, prize: prizeOf(arenaCfg(), d.rank), model: fitModel(settings.arenaSamples), ...extra, updatedAt: Date.now() };
+}
+function arenaPlanNow(d, x) {
+  const me = { hp: d.mine.hp, atk: d.mine.atk, def: d.mine.def, crit: x.stats?.crit ?? 0, dodge: x.stats?.dodge ?? 0 };
+  const top = arenaLadder(d);
+  const plan = planArena({ rank: d.rank, top, left: Math.max(1, d.left), me, cfg: arenaCfg(), model: fitModel(settings.arenaSamples), critMul: critMulOf() });
+  const line = plan.choices.map((c) => `#${c.rank} ${c.name} ${pctTxt(c.p)}`).join(" · ");
+  return { plan, top, line };
+}
+const modelTxt = (m) => (m.n >= 6 ? `đã học từ ${m.n} đòn (dạng ${m.form}, sai số ~${Math.round((m.err ?? 0) * 100)}%)` : `chưa đủ dữ liệu (${m.n} đòn) — dùng công thức ước lượng`);
+
+/** Đánh hết lượt Luận kiếm hôm nay theo kế hoạch tối ưu. preview = chỉ tính + ghi kế hoạch, không đánh. Trả về số trận còn lại. */
+async function arenaRun(reason, { preview = false } = {}) {
+  if (arenaBusy) return null;
+  arenaBusy = true;
+  try {
+    let { x } = await getState();
+    let r = await api("GET", ARENA_URL);
+    if (r.prize) log(`${ARENA_TAG} Nhận quà tuần: ${r.prize}`);
+    let d = r.arena;
+    arenaStatusFrom(d);
+    if (!d.rank) {
+      log(`${ARENA_TAG} Chưa có hạng.`);
+      return 0;
+    }
+    if (preview) {
+      const { plan, line } = arenaPlanNow(d, x);
+      log(`${ARENA_TAG} Xem trước (${modelTxt(fitModel(settings.arenaSamples))}): hạng ${d.rank}/${d.size}, còn ${d.left} trận. Khả năng thắng: ${line || "không có ai phía trên"}${plan.target ? ` → nếu đánh bây giờ: #${plan.target} trước; quà kỳ vọng ~${Math.round(plan.expect)} linh thạch (đứng yên: ${prizeOf(arenaCfg(), d.rank)})` : ""}.`);
+      arenaStatusFrom(d, { plan: line });
+      return d.left;
+    }
+    if (!d.left) {
+      log(`${ARENA_TAG} ${reason}: hết lượt hôm nay (hạng ${d.rank}/${d.size}).`);
+      return 0;
+    }
+    if (d.rank === 1) {
+      log(`${ARENA_TAG} ${reason}: đang hạng 1 — không có ai để khiêu chiến.`);
+      return 0;
+    }
+    // Vũ khí: không tính ngũ hành -> cây điểm cao nhất (cũng là bản sao người khác đánh vào mình)
+    if (!settings.dryRun) {
+      await measureArms(ARENA_TAG).catch((error) => log(`${ARENA_TAG} Đo vũ khí lỗi: ${error.message}`));
+      x = (await getState()).x;
+      await wieldBest(x, [], ARENA_TAG, "Không tính ngũ hành — vũ khí mạnh nhất");
+      x = (await getState()).x;
+      r = await api("GET", ARENA_URL); // chỉ số bản sao sau khi đổi vũ khí
+      d = r.arena;
+    }
+    const start = d.rank;
+    log(`${ARENA_TAG} ${reason}: hạng ${d.rank}/${d.size}, còn ${d.left} trận; mô hình sát thương ${modelTxt(fitModel(settings.arenaSamples))}.`);
+    let errors = 0;
+    while (d.left > 0 && d.rank > 1 && !stopping && errors < 3) {
+      const { plan, top, line } = arenaPlanNow(d, x);
+      const foe = top.find((t) => t.rank === plan.target);
+      if (!foe) break;
+      log(`${ARENA_TAG} Khả năng thắng: ${line} → đánh #${foe.rank} ${foe.name} (quà kỳ vọng ~${Math.round(plan.expect)} linh thạch, đứng yên ${prizeOf(arenaCfg(), d.rank)}).`);
+      if (settings.dryRun) {
+        log(`[DỰ ĐỊNH] ${ARENA_TAG} Khiêu chiến #${foe.rank} ${foe.name}`);
+        break;
+      }
+      const wait = (d.readyAt || 0) - (r.now || Date.now());
+      if (wait > 0) await sleep(Math.min(wait, 60_000) + 300);
+      let res;
+      try {
+        res = await api("POST", ARENA_URL, { target: foe.id });
+      } catch (error) {
+        errors += 1;
+        log(`${ARENA_TAG} Đấu ${foe.name} lỗi: ${error.message}`);
+        await sleep(3_000);
+        r = await api("GET", ARENA_URL); // hạng đổi (bị đánh / người khác vượt) -> lập lại kế hoạch
+        d = r.arena;
+        continue;
+      }
+      const f = res.fight || {};
+      settings.arenaSamples = keepSamples(settings.arenaSamples, samplesFrom(f, d.mine, foe, critMulOf()));
+      saveSettings();
+      const nd = res.arena;
+      log(`${ARENA_TAG} ${f.won ? "THẮNG" : "THUA"} #${foe.rank} ${foe.name} sau ${f.turns ?? "?"} lượt (${f.first === "a" ? "mình" : "đối thủ"} ra tay trước)${res.msg ? ` — ${res.msg}` : ""} → hạng ${nd.rank}/${nd.size}, còn ${nd.left} trận.`);
+      r = res;
+      d = nd;
+    }
+    const prize = prizeOf(arenaCfg(), d.rank);
+    log(`${ARENA_TAG} Xong: hạng ${start} → ${d.rank}/${d.size}, còn ${d.left} trận. Quà tuần nếu giữ hạng tới hết CN: ${prize} linh thạch (nhận thứ Hai).`);
+    arenaStatusFrom(d, { last: `${dayVN(Date.now())}: hạng ${start} → ${d.rank}` });
+    return d.left;
+  } finally {
+    arenaBusy = false;
+  }
+}
+
+async function arenaTick() {
+  if (!settings.xianEnabled || !settings.tasks.arena || settings.paused || arenaBusy || !catalog || !arenaCfg()) return;
+  if (lastX && stageIdx(lastX.realm, lastX.stage) < arenaCfg().stage) return; // chưa mở Luận kiếm đài
+  const now = Date.now();
+  const day = dayVN(now);
+  const wd = weekdayVN(now);
+  try {
+    // Thứ Hai: mở Luận kiếm đài để nhận quà tuần (game trả quà khi mở)
+    if (wd === "Mon" && arenaDone.claim !== day && now >= arenaDone.nextTry) {
+      const r = await api("GET", ARENA_URL);
+      arenaDone.claim = day;
+      arenaStatusFrom(r.arena);
+      log(r.prize ? `${ARENA_TAG} Nhận quà tuần: ${r.prize}` : `${ARENA_TAG} Thứ Hai: đã mở Luận kiếm đài — không có quà mới (đã nhận, hoặc tuần trước ngoài top ${arenaCfg().restTo}). Hạng hiện tại ${r.arena.rank}/${r.arena.size}.`);
+    }
+    // Tối Chủ nhật: đánh hết lượt (thử lại mỗi phút nếu lỗi, tối đa 5 lần)
+    if (wd === "Sun" && minuteVN(now) >= settings.arenaAt && arenaDone.fight !== day && now >= arenaDone.nextTry) {
+      if (arenaDone.tries >= 5 && arenaDone.triesDay === day) return;
+      if (arenaDone.triesDay !== day) Object.assign(arenaDone, { tries: 0, triesDay: day });
+      arenaDone.tries += 1;
+      const left = await arenaRun("Tối Chủ nhật — chốt quà tuần");
+      if (left === 0 || settings.dryRun) arenaDone.fight = day;
+      else arenaDone.nextTry = Date.now() + 60_000;
+      return;
+    }
+    // Cập nhật bảng điều khiển ~30 phút / lần
+    if (now - arenaDone.seen > 30 * 60_000) {
+      arenaDone.seen = now;
+      arenaStatusFrom((await api("GET", ARENA_URL)).arena);
+    }
+  } catch (error) {
+    arenaDone.nextTry = Date.now() + 60_000;
+    log(`${ARENA_TAG} Lỗi: ${error.message}`);
+  }
+}
+
 async function main() {
   log(`[BOT] Bắt đầu. Chế độ: ${settings.dryRun ? "CHỈ ĐỌC" : "LÀM THẬT"}. Tác vụ: ${Object.entries(settings.tasks).filter(([, v]) => v).map(([k]) => k).join(", ")}.`);
   await login();
@@ -857,6 +1010,7 @@ async function main() {
       }
       if (!busyBoss) fightingBoss = nearBoss; // không còn sắp / đang boss -> phá trận chạy lại
       if (busyBoss) continue;
+      await arenaTick();
       if (Date.now() >= nextNormal) {
         await normalRound();
         nextNormal = Date.now() + NORMAL_EVERY_MS;
@@ -959,6 +1113,7 @@ async function startPanel() {
           if (Number.isInteger(body.siegeFrom) && body.siegeFrom >= 0 && body.siegeFrom <= 23) settings.siegeFrom = body.siegeFrom;
           if (Number.isInteger(body.siegeTo) && body.siegeTo >= 1 && body.siegeTo <= 24) settings.siegeTo = body.siegeTo;
           if (Number.isInteger(body.healKeep) && body.healKeep >= 0 && body.healKeep <= 30) settings.healKeep = body.healKeep;
+          if ([23 * 60 + 30, 23 * 60 + 40, 23 * 60 + 50].includes(body.arenaAt)) settings.arenaAt = body.arenaAt;
           if (Number.isInteger(body.huntFrom) && body.huntFrom >= 0 && body.huntFrom <= 23) settings.huntFrom = body.huntFrom;
           if (typeof body.beast === "string" && (body.beast === "auto" || (catalog && X().beasts[body.beast]))) settings.beast = body.beast;
           for (const key of ["herb", "pill", "place"]) {
@@ -1002,6 +1157,11 @@ async function startPanel() {
               .run(action === "siegeNow" ? { reason: "bấm Phá ngay" } : { doBreak: false, reason: "bấm Trộm ngay" })
               .catch((error) => log(`[LỖI] ${action}: ${error.message}`));
             return send(res, 200, { ok: true, msg: action === "siegeNow" ? "Đang phá + trộm… xem Nhật ký" : "Đang trộm… xem Nhật ký" });
+          }
+          if (action === "arenaPlan" || action === "arenaNow") {
+            if (arenaBusy) return send(res, 200, { ok: false, msg: "Luận kiếm đang chạy" });
+            arenaRun("Bấm Đánh ngay", { preview: action === "arenaPlan" }).catch((error) => log(`[LỖI] ${ARENA_TAG} ${error.message}`));
+            return send(res, 200, { ok: true, msg: action === "arenaPlan" ? "Đang tính… xem Nhật ký" : "Đang đánh Luận kiếm… xem Nhật ký" });
           }
           if (action === "huntNow") {
             if (huntBusy) return send(res, 200, { ok: false, msg: "Đang săn rồi" });

@@ -97,6 +97,16 @@
     </div>
     <div class="card"><div class="grid" id="bossStats"></div></div>
     <div class="card"><div class="grid" id="sbossStats"></div></div>
+    <div class="card">
+      <b>🗡 Luận kiếm đài</b>
+      <div class="grid" id="arenaStats" style="margin-top:6px"></div>
+      <div id="arenaOpts" style="margin-top:6px"></div>
+      <div class="btns">
+        <button data-act="arenaPlan">📊 Xem kế hoạch</button>
+        <button class="primary" data-act="arenaNow">🗡 Đánh ngay (hết lượt hôm nay)</button>
+      </div>
+      <p class="muted">Tối Chủ nhật bot tự đánh hết 5 lượt: tính khả năng thắng từng người phía trên rồi chọn thứ tự đánh cho hạng cuối tuần cao nhất (thua không mất hạng). Thứ Hai tự mở Luận kiếm đài nhận quà. Bot học công thức sát thương từ mỗi trận nên càng đánh càng tính chuẩn.</p>
+    </div>
     <div class="card"><details><summary>Việc tự làm</summary><div id="xTasks"></div></details></div>
     <div class="card"><details><summary>Tùy chọn</summary><div id="xChoices"></div></details></div>
     <div class="card">
@@ -191,7 +201,7 @@
   const opt = (list, value, extra = []) => [...extra, ...list].map((o) => `<option value="${esc(o.id)}" ${o.locked ? "disabled" : ""} ${o.id === value ? "selected" : ""}>${esc(o.name)}${o.locked ? " 🔒" : ""}</option>`).join("");
   const AUTO = { id: "auto", name: "Tự động" }, OFF = { id: "off", name: "Tắt" };
   const EL = { kim: "Kim", moc: "Mộc", thuy: "Thủy", hoa: "Hỏa", tho: "Thổ" };
-  const XTASKS = { collect: "Thu tu vi", field: "Linh điền (thu + gieo)", furnace: "Lò đan (mở + luyện)", trek: "Tầm bảo", zoo: "Thú viên (thu + cho ăn)", secret: "Bí cảnh (vào hết lượt mỗi ngày, có dùng Truyền Tống Phù)", boss: "Boss Tiên giới 20:30 (có uống Hồi Xuân Đan)", sboss: "Boss tông 21:00 (không uống đan)", hunt: "Săn yêu thú (thử nghiệm)", };
+  const XTASKS = { collect: "Thu tu vi", field: "Linh điền (thu + gieo)", furnace: "Lò đan (mở + luyện)", trek: "Tầm bảo", zoo: "Thú viên (thu + cho ăn)", secret: "Bí cảnh (vào hết lượt mỗi ngày, có dùng Truyền Tống Phù)", boss: "Boss Tiên giới 20:30 (có uống Hồi Xuân Đan)", sboss: "Boss tông 21:00 (không uống đan)", arena: "Luận kiếm: tối CN đánh hết lượt + T2 nhận quà", hunt: "Săn yêu thú (thử nghiệm)", };
   let S = null, built = {}, filter = "TIÊN GIỚI", L = null;
   const FILTERS = [["TIÊN GIỚI", "☯ Tiên giới"], ["LÀM", "✓ Đã làm"], ["LỖI", "⚠ Lỗi"], ["BOSS", "Boss"], ["TRỘM", "Trộm"], ["PHÁ TRẬN", "Phá"], ["SĂN", "Săn"], ["HẠ GIỚI", "Hạ Giới"]];
   const lineClass = (m) => /LỖI|lỗi/.test(m) ? "err" : /BOSS/.test(m) ? "boss" : /TRỘM|PHÁ TRẬN|SĂN/.test(m) ? "loot" : /\[LÀM\]/.test(m) ? "ok" : "";
@@ -298,6 +308,18 @@
       stat("Máu Boss tông", `${(sb.hp || 0).toLocaleString("vi")}/${(sb.max || 0).toLocaleString("vi")}`),
       stat("Bạn", `${(sb.mine?.d || 0).toLocaleString("vi")} · hạng ${sb.mine?.rank ?? "–"}`),
     ].join("") : stat("Boss tông", "Chưa có (chưa vào tông?)");
+    const ar = s.arena;
+    $("#arenaStats").innerHTML = ar ? [
+      stat("Hạng", `${ar.rank ?? "–"}/${ar.size ?? "–"} · quà tuần ${ar.prize ?? 0} linh thạch`),
+      stat("Lượt hôm nay", `${ar.left ?? "–"}/5`),
+      stat("Lịch", st.tasks.arena ? `CN ${String(Math.floor(st.arenaAt / 60)).padStart(2, "0")}:${String(st.arenaAt % 60).padStart(2, "0")} · T2 nhận quà` : "tắt"),
+      stat("Đã học", ar.model?.n >= 6 ? `${ar.model.n} đòn` : `chưa đủ (${ar.model?.n ?? 0} đòn)`),
+      ...(ar.plan ? [stat("Khả năng thắng", esc(ar.plan))] : []),
+      ...(ar.last ? [stat("Lần trước", esc(ar.last))] : []),
+    ].join("") : stat("Luận kiếm", "Đang tải…");
+    once("#arenaOpts", JSON.stringify([st.tasks.arena, st.arenaAt]),
+      sw("Tự đánh tối Chủ nhật + nhận quà thứ Hai", 'data-xtask="arena"', st.tasks.arena) +
+      row("Giờ đánh tối CN", `<select data-arena="1">${[[1410, "23:30"], [1420, "23:40 (nên dùng)"], [1430, "23:50"]].map(([v, l]) => `<option value="${v}" ${v === st.arenaAt ? "selected" : ""}>${l}</option>`).join("")}</select>`));
     once("#xTasks", JSON.stringify(st.tasks), Object.entries(XTASKS).map(([k, l]) => sw(l, `data-xtask="${k}"`, st.tasks[k])).join(""));
     if (ch.herbs) once("#xChoices", JSON.stringify([st.herb, st.pill, st.place, st.beast, st.huntFrom, st.healKeep]), [
       row("Cây Linh điền", `<select data-x="herb">${opt(ch.herbs, st.herb)}</select>`),
@@ -360,6 +382,7 @@
     if (t.id === "lowerOn") return save({ lower: { enabled: t.checked } });
     if (d.xtask) return save({ tasks: { [d.xtask]: t.checked } });
     if (d.hour) return save({ huntFrom: Number(t.value) });
+    if (d.arena) return save({ arenaAt: Number(t.value) });
     if (d.heal) return save({ healKeep: Number(t.value) });
     if (d.siege) return save({ [d.siege]: Number(t.value) });
     if (d.smode) return save({ siegeMode: t.value });
