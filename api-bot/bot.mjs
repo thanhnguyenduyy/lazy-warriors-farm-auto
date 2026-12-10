@@ -67,6 +67,7 @@ const settings = {
   beast: conf("XIAN_BEAST", "auto"), // auto = con mạnh nhất đã mở
   huntFrom: Number(conf("HUNT_FROM_HOUR", 8)), // CHỈ săn trong khung giờ này (8:00–8:59 giờ VN), đánh liền hết lượt
   arenaAt: Number(conf("ARENA_AT_MIN", 23 * 60 + 40)), // giờ đánh Luận kiếm tối CN (phút trong ngày, mặc định 23:40)
+  arenaReserve: Number(conf("ARENA_RESERVE", 1)), // để dành N lượt tới 23:55 đánh chốt hạ (bị tụt hạng thì giành lại, không thì leo tiếp)
   arenaSamples: [], // các đòn đã thấy trong trận Luận kiếm (học công thức sát thương)
   xianEnabled: on("XIAN_ENABLED"),
   lower: { ...defaultLowerSettings(), enabled: on("LOWER_ENABLED") },
@@ -800,11 +801,15 @@ export function runNow() {
 }
 // ---------- Luận kiếm đài ----------
 // Quà tuần chốt cuối Chủ nhật -> tối CN (settings.arenaAt, mặc định 23:40: muộn để người khác ít thời gian đánh lại, vẫn dư giờ thử lại)
+// đánh hết lượt trừ settings.arenaReserve lượt dự phòng; 23:55 (ARENA_FINAL) đánh nốt lượt dự phòng để chốt hạ
+// (bị đánh tụt hạng trong lúc chờ thì giành lại, không thì leo tiếp — kế hoạch luôn tính cho mọi lượt còn lại nên không phí lượt).
 // đánh hết lượt theo kế hoạch tối ưu (arena.mjs: học công thức sát thương từ trận thật + mô phỏng + quy hoạch động);
 // thứ Hai mở Luận kiếm đài để nhận quà. Thua không mất hạng -> luôn đánh hết lượt. Không tính ngũ hành -> cầm cây Công/Chí mạng cao nhất.
 const ARENA_URL = "/api/farm/xian/arena";
 const ARENA_TAG = "[LUẬN KIẾM]";
-const arenaDone = { fight: null, claim: null, tries: 0, nextTry: 0, seen: 0 };
+const arenaDone = { main: null, final: null, mainRank: null, claim: null, tries: 0, triesKey: null, nextTry: 0, seen: 0 };
+const ARENA_FINAL = 23 * 60 + 55; // 23:55 đánh chốt hạ
+const ARENA_LAST = 23 * 60 + 59; // sau 23:59 thôi (sang ngày mới là quà tuần đã chốt)
 let arenaBusy = false;
 const weekdayVN = (t = Date.now()) => new Date(t).toLocaleDateString("en-US", { timeZone: TZ, weekday: "short" }); // Sun, Mon, ...
 const minuteVN = (t = Date.now()) => {
@@ -834,7 +839,7 @@ function arenaPlanNow(d, x) {
 const modelTxt = (m) => (m.n >= 6 ? `đã học từ ${m.n} đòn (dạng ${m.form}, sai số ~${Math.round((m.err ?? 0) * 100)}%)` : `chưa đủ dữ liệu (${m.n} đòn) — dùng công thức ước lượng`);
 
 /** Đánh hết lượt Luận kiếm hôm nay theo kế hoạch tối ưu. preview = chỉ tính + ghi kế hoạch, không đánh. Trả về số trận còn lại. */
-async function arenaRun(reason, { preview = false } = {}) {
+async function arenaRun(reason, { preview = false, keep = 0, since = null } = {}) {
   if (arenaBusy) return null;
   arenaBusy = true;
   try {
@@ -853,9 +858,11 @@ async function arenaRun(reason, { preview = false } = {}) {
       arenaStatusFrom(d, { plan: line });
       return d.left;
     }
-    if (!d.left) {
-      log(`${ARENA_TAG} ${reason}: hết lượt hôm nay (hạng ${d.rank}/${d.size}).`);
-      return 0;
+    if (since && d.rank > since) log(`${ARENA_TAG} Bị đánh tụt hạng từ #${since} xuống #${d.rank} trong lúc chờ — dùng lượt dự phòng giành lại.`);
+    else if (since && d.rank) log(`${ARENA_TAG} Vẫn giữ hạng #${d.rank} (không ai đánh tụt) — dùng lượt dự phòng leo tiếp.`);
+    if (d.left <= keep) {
+      log(`${ARENA_TAG} ${reason}: ${d.left ? `chỉ còn ${d.left} lượt dự phòng (để dành tới ${hhmm(ARENA_FINAL)})` : "hết lượt hôm nay"} (hạng ${d.rank}/${d.size}).`);
+      return d.left;
     }
     if (d.rank === 1) {
       log(`${ARENA_TAG} ${reason}: đang hạng 1 — không có ai để khiêu chiến.`);
@@ -871,9 +878,9 @@ async function arenaRun(reason, { preview = false } = {}) {
       d = r.arena;
     }
     const start = d.rank;
-    log(`${ARENA_TAG} ${reason}: hạng ${d.rank}/${d.size}, còn ${d.left} trận; mô hình sát thương ${modelTxt(fitModel(settings.arenaSamples))}.`);
+    log(`${ARENA_TAG} ${reason}: hạng ${d.rank}/${d.size}, còn ${d.left} trận${keep ? ` (đánh ${d.left - keep}, để dành ${keep} tới ${hhmm(ARENA_FINAL)})` : ""}; mô hình sát thương ${modelTxt(fitModel(settings.arenaSamples))}.`);
     let errors = 0;
-    while (d.left > 0 && d.rank > 1 && !stopping && errors < 3) {
+    while (d.left > keep && d.rank > 1 && !stopping && errors < 3) {
       const { plan, top, line } = arenaPlanNow(d, x);
       const foe = top.find((t) => t.rank === plan.target);
       if (!foe) break;
@@ -904,7 +911,7 @@ async function arenaRun(reason, { preview = false } = {}) {
       d = nd;
     }
     const prize = prizeOf(arenaCfg(), d.rank);
-    log(`${ARENA_TAG} Xong: hạng ${start} → ${d.rank}/${d.size}, còn ${d.left} trận. Quà tuần nếu giữ hạng tới hết CN: ${prize} linh thạch (nhận thứ Hai).`);
+    log(`${ARENA_TAG} Xong: hạng ${start} → ${d.rank}/${d.size}, còn ${d.left} trận${keep && d.left ? ` (dự phòng, đánh lúc ${hhmm(ARENA_FINAL)})` : ""}. Quà tuần nếu giữ hạng tới hết CN: ${prize} linh thạch (nhận thứ Hai).`);
     arenaStatusFrom(d, { last: `${dayVN(Date.now())}: hạng ${start} → ${d.rank}` });
     return d.left;
   } finally {
@@ -926,15 +933,27 @@ async function arenaTick() {
       arenaStatusFrom(r.arena);
       log(r.prize ? `${ARENA_TAG} Nhận quà tuần: ${r.prize}` : `${ARENA_TAG} Thứ Hai: đã mở Luận kiếm đài — không có quà mới (đã nhận, hoặc tuần trước ngoài top ${arenaCfg().restTo}). Hạng hiện tại ${r.arena.rank}/${r.arena.size}.`);
     }
-    // Tối Chủ nhật: đánh hết lượt (thử lại mỗi phút nếu lỗi, tối đa 5 lần)
-    if (wd === "Sun" && minuteVN(now) >= settings.arenaAt && arenaDone.fight !== day && now >= arenaDone.nextTry) {
-      if (arenaDone.tries >= 5 && arenaDone.triesDay === day) return;
-      if (arenaDone.triesDay !== day) Object.assign(arenaDone, { tries: 0, triesDay: day });
-      arenaDone.tries += 1;
-      const left = await arenaRun("Tối Chủ nhật — chốt quà tuần");
-      if (left === 0 || settings.dryRun) arenaDone.fight = day;
-      else arenaDone.nextTry = Date.now() + 60_000;
-      return;
+    // Tối Chủ nhật: đợt chính (arenaAt, chừa lượt dự phòng) rồi đợt chốt hạ 23:55 (thử lại tới 23:59)
+    const min = minuteVN(now);
+    if (wd === "Sun" && min >= settings.arenaAt && min <= ARENA_LAST && now >= arenaDone.nextTry) {
+      const final = min >= ARENA_FINAL;
+      const phase = final ? "final" : "main";
+      if (arenaDone[phase] !== day && !(final === false && arenaDone.final === day)) {
+        const key = `${day}:${phase}`;
+        if (arenaDone.triesKey !== key) Object.assign(arenaDone, { tries: 0, triesKey: key });
+        if (arenaDone.tries < (final ? 12 : 5)) {
+          arenaDone.tries += 1;
+          const keep = final ? 0 : Math.max(0, settings.arenaReserve);
+          const left = final
+            ? await arenaRun(`${hhmm(ARENA_FINAL)} Chủ nhật — đánh chốt hạ`, { since: arenaDone.main === day ? arenaDone.mainRank : null })
+            : await arenaRun("Tối Chủ nhật — đợt chính", { keep });
+          if (left !== null && (left <= keep || settings.dryRun || status.arena?.rank === 1)) {
+            arenaDone[phase] = day;
+            if (!final) arenaDone.mainRank = status.arena?.rank ?? null;
+          } else arenaDone.nextTry = Date.now() + (final ? 20_000 : 60_000);
+          return;
+        }
+      }
     }
     // Cập nhật bảng điều khiển ~30 phút / lần
     if (now - arenaDone.seen > 30 * 60_000) {
@@ -1113,7 +1132,8 @@ async function startPanel() {
           if (Number.isInteger(body.siegeFrom) && body.siegeFrom >= 0 && body.siegeFrom <= 23) settings.siegeFrom = body.siegeFrom;
           if (Number.isInteger(body.siegeTo) && body.siegeTo >= 1 && body.siegeTo <= 24) settings.siegeTo = body.siegeTo;
           if (Number.isInteger(body.healKeep) && body.healKeep >= 0 && body.healKeep <= 30) settings.healKeep = body.healKeep;
-          if ([23 * 60 + 30, 23 * 60 + 40, 23 * 60 + 50].includes(body.arenaAt)) settings.arenaAt = body.arenaAt;
+          if ([23 * 60 + 30, 23 * 60 + 40, 23 * 60 + 45].includes(body.arenaAt)) settings.arenaAt = body.arenaAt;
+          if ([0, 1, 2].includes(body.arenaReserve)) settings.arenaReserve = body.arenaReserve;
           if (Number.isInteger(body.huntFrom) && body.huntFrom >= 0 && body.huntFrom <= 23) settings.huntFrom = body.huntFrom;
           if (typeof body.beast === "string" && (body.beast === "auto" || (catalog && X().beasts[body.beast]))) settings.beast = body.beast;
           for (const key of ["herb", "pill", "place"]) {
