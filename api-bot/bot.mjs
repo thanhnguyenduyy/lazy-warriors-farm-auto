@@ -1171,7 +1171,7 @@ async function startPanel() {
           if (Number.isInteger(body.siegeMaxHp) && body.siegeMaxHp > 0 && body.siegeMaxHp <= 50000) settings.siegeMaxHp = body.siegeMaxHp;
           if (["two", "fixed"].includes(body.siegeMode)) settings.siegeMode = body.siegeMode;
           if (typeof body.siegeTalisman === "boolean") settings.siegeTalisman = body.siegeTalisman;
-          if ([15, 30, 60].includes(body.siegeEvery)) settings.siegeEvery = body.siegeEvery;
+          if ([10, 15, 30, 60].includes(body.siegeEvery)) settings.siegeEvery = body.siegeEvery;
           if (Number.isInteger(body.siegeFrom) && body.siegeFrom >= 0 && body.siegeFrom <= 23) settings.siegeFrom = body.siegeFrom;
           if (Number.isInteger(body.siegeTo) && body.siegeTo >= 1 && body.siegeTo <= 24) settings.siegeTo = body.siegeTo;
           if (Number.isInteger(body.healKeep) && body.healKeep >= 0 && body.healKeep <= 30) settings.healKeep = body.healKeep;

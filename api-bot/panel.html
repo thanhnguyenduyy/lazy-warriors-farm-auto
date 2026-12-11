@@ -285,7 +285,7 @@
       st.siegeMode === "fixed"
         ? row("Mức độ bền ≤", `<select data-siege="siegeMaxHp">${hpOpts.map((v) => `<option value="${v}" ${v === st.siegeMaxHp ? "selected" : ""}>${v.toLocaleString("vi")}${dmg ? ` (${Math.ceil(v / dmg)} đòn)` : ""}</option>`).join("")}</select>`)
         : row("Dùng Phá Trận Phù", sel('data-sphu="1"', [["1", `Có (trận ${2 * dmg + 1}–${2 * dmgP})`], ["0", "Không"]], st.siegeTalisman ? "1" : "0")),
-      row("Quét toàn bộ mỗi", `<select data-siege="siegeEvery">${[15, 30, 60].map((v) => `<option value="${v}" ${v === st.siegeEvery ? "selected" : ""}>${v} giây</option>`).join("")}</select>`),
+      row("Quét toàn bộ mỗi", `<select data-siege="siegeEvery">${[10, 15, 30, 60].map((v) => `<option value="${v}" ${v === st.siegeEvery ? "selected" : ""}>${v} giây</option>`).join("")}</select>`),
       row("Tự động từ", `<select data-siege="siegeFrom">${hourOpt(0, 23, st.siegeFrom)}</select>`),
       row("tới", `<select data-siege="siegeTo">${hourOpt(1, 24, st.siegeTo).replace(">24:00<", ">24:00 (nửa đêm)<")}</select>`),
     ].join(""));

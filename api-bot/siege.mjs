@@ -3,6 +3,8 @@
 // Phát hiện:  - nghe chat thế giới (~10 giây/lần): "X phá trận động phủ của Y, bị ... phản phệ" -> xem ngay động phủ Y
 //             - quét toàn bộ bảng xếp hạng song song (mỗi settings.siegeEvery giây)
 // Phá (kiểu "two", mặc định): độ bền ≤ 2 đòn thường; nếu không, đốt Phá Trận Phù (×1,5) khi độ bền ≤ 2 đòn có phù.
+// Trận 1 ĐÒN là vỡ (kể cả phải đốt phù) -> phá LIỀN (user 11/12/2026): không chờ giờ chín, không để dành linh lực, không đọc lại
+// trạng thái trước khi đánh; trong 1 lượt quét phá các trận 1 đòn trước, trộm chạy song song.
 //     (kiểu "fixed": độ bền ≤ settings.siegeMaxHp, không dùng phù — như bản cũ)
 // Trộm: phá xong trộm liền mọi ô chín cùng lúc; động phủ đang mở -> trộm cùng lúc; ô sắp chín trước khi trận đóng -> hẹn giờ trộm.
 // Linh điền người khác chỉ thấy khi trận đang mở -> ghi lại "lần thấy gần nhất" để xem trên trang điều khiển.
@@ -40,6 +42,13 @@ export function createSiege({ api, log, settings, getState, name, sleep, inWindo
   const seen = {}; // tên -> { at, openUntil, plots: [{ herb, readyAt }] }
   const stats = { lastScan: 0, broke: 0, stolen: 0, chatHits: 0 };
   const held = new Map(); // id -> lý do đang giữ (chỉ ghi nhật ký khi lý do đổi)
+  let cached = null; // { state, at } trạng thái mình đọc gần nhất (chat dùng lại, khỏi đọc /api/farm trước mỗi đòn)
+  const freshState = async () => {
+    const state = await getState();
+    cached = { state, at: Date.now() };
+    return state;
+  };
+  const quickState = async () => (cached && Date.now() - cached.at < 15_000 ? cached.state : freshState());
 
   const S = (catalog) => catalog.XIAN.siege;
   const isOpen = (a, now) => a.open && now < a.openUntil;
@@ -81,6 +90,10 @@ export function createSiege({ api, log, settings, getState, name, sleep, inWindo
       const dmg = lit ? boosted : base;
       return { hits: Math.ceil(a.hp / dmg), burn: false, dmg };
     }
+    // 1 đòn là vỡ: đánh thường / phù đang cháy / đốt phù mới (user: đủ 1 đòn kể cả có phù thì phá liền)
+    if (a.hp <= base) return { hits: 1, burn: false, dmg: base };
+    if (lit && a.hp <= boosted) return { hits: 1, burn: false, dmg: boosted };
+    if (a.hp <= boosted && settings.siegeTalisman && phuCount(x, catalog) > 0) return { hits: 1, burn: true, dmg: boosted };
     if (lit && a.hp <= 2 * boosted) return { hits: Math.ceil(a.hp / boosted), burn: false, dmg: boosted };
     if (a.hp <= 2 * base) return { hits: Math.ceil(a.hp / base), burn: false, dmg: base };
     if (a.hp <= 2 * boosted) {
@@ -238,24 +251,26 @@ export function createSiege({ api, log, settings, getState, name, sleep, inWindo
   const hhmm = (t) => new Date(t).toLocaleTimeString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh", hour: "2-digit", minute: "2-digit" });
 
   /** Xem 1 động phủ đã có view: mở -> trộm; đóng + đủ điều kiện -> phá rồi trộm. manual = bấm tay (không chờ giờ chín). */
-  async function handle(v, { doBreak, doSteal, manual = false, urgent = false }) {
-    let { x, now, catalog } = await getState();
+  async function handle(v, { doBreak, doSteal, manual = false, urgent = false, state = null }) {
+    const { x, now, catalog } = state || (await quickState());
     if (v.cave.block) return { stolen: 0, broke: false };
     if (isOpen(v.cave.array || {}, v.now)) return { stolen: doSteal ? await stealOpen(v) : 0, broke: false };
     if (!doBreak) return { stolen: 0, broke: false };
     if (hurtNow(x, now)) return { stolen: 0, broke: false, why: "đang trọng thương" };
     const plan = planFor(v, x, catalog);
     if (plan.skip) return { stolen: 0, broke: false, why: plan.skip };
-    const ripe = manual ? null : ripeSoon(v.p, v.now);
+    const oneHit = plan.hits === 1; // 1 đòn là vỡ -> phá liền, không giữ / không để dành
+    const ripe = manual || oneHit ? null : ripeSoon(v.p, v.now);
     // urgent (chat: có người đang đánh trận này): không chờ giờ chín — chờ thì họ phá mất
     if (ripe && !urgent && v.now < ripe - LEAD_MS) return { stolen: 0, broke: false, why: `chờ ruộng chín ${hhmm(ripe)} — phá lúc ${hhmm(ripe - LEAD_MS)}`, hold: true };
     const qi = x.qiLeft ?? 0;
     if (qi < plan.hits) return { stolen: 0, broke: false, why: `${ripe ? "tới giờ phá nhưng " : ""}cần ${plan.hits} linh lực, còn ${qi}`, hold: Boolean(ripe) };
-    if (!manual && !ripe) {
+    if (!manual && !ripe && !oneHit) {
       const soon = reservedFor(v.p, v.now);
       if (soon && qi - plan.hits < RESERVE_QI) return { stolen: 0, broke: false, why: `để dành linh lực cho ${soon.who} chín ${hhmm(soon.at)}`, hold: true };
     }
     const result = await breakCave(v, plan, catalog);
+    cached = null; // vừa tiêu linh lực / có thể trọng thương -> lần sau đọc lại
     if (result !== "broke") return { stolen: 0, broke: false, hurt: result === "hurt" };
     const after = await view(v.p); // trận vừa mở -> thấy Linh điền
     return { stolen: await stealOpen(after), broke: true };
@@ -263,7 +278,8 @@ export function createSiege({ api, log, settings, getState, name, sleep, inWindo
 
   /** Quét toàn bộ (song song). manual = bấm nút: luôn ghi nhật ký tóm tắt. */
   async function scan({ doBreak, doSteal, reason, manual = false }) {
-    const { x, now, catalog } = await getState();
+    let state = await freshState();
+    const { x, now, catalog } = state;
     const list = await refreshTop(manual);
     const views = (await Promise.allSettled(list.map((p) => view(p)))).filter((r) => r.status === "fulfilled").map((r) => r.value);
     stats.lastScan = Date.now();
@@ -278,13 +294,17 @@ export function createSiege({ api, log, settings, getState, name, sleep, inWindo
     }
     let stolen = 0;
     let broke = 0;
-    if (doSteal) for (const v of open) stolen += await stealOpen(v);
+    // Trộm động phủ đang mở chạy SONG SONG với phá (không để trận 1 đòn phải chờ trộm xong)
+    const stealing = doSteal
+      ? Promise.allSettled(open.map((v) => stealOpen(v))).then((rs) => rs.forEach((r) => (stolen += r.status === "fulfilled" ? r.value : 0)))
+      : Promise.resolve();
     if (doBreak) {
       for (const { v } of closed) {
         if (settings.paused) break;
-        const r = await handle(v, { doBreak: true, doSteal: true, manual });
+        const r = await handle(v, { doBreak: true, doSteal: true, manual, state });
         stolen += r.stolen;
         broke += r.broke ? 1 : 0;
+        if (r.broke || r.hurt) state = await freshState(); // linh lực / trọng thương đổi
         if (r.hurt || r.why === "đang trọng thương") break;
         const key = r.why?.replace(/còn \d+/, "");
         if (r.why && (manual || (r.hold && held.get(v.p.id) !== key))) log(`[PHÁ TRẬN] ${v.p.name}: ${r.hold ? "giữ lại" : "bỏ qua"} (${r.why}).`);
@@ -292,6 +312,7 @@ export function createSiege({ api, log, settings, getState, name, sleep, inWindo
         else held.delete(v.p.id);
       }
     }
+    await stealing;
     if (manual) log(`[PHÁ TRẬN] Xong: phá vỡ ${broke} trận · trộm ${stolen} ô.`);
     return { msg: `Phá vỡ ${broke} trận · trộm ${stolen} ô`, broke, stolen };
   }
