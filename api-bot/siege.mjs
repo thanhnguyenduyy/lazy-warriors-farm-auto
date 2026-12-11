@@ -357,7 +357,7 @@ export function createSiege({ api, log, settings, getState, name, sleep, inWindo
             await exclusive(() => checkChat(opts));
           }
           if (Date.now() >= nextScan) {
-            nextScan = Date.now() + Math.max(10, settings.siegeEvery || 30) * 1000;
+            nextScan = Date.now() + Math.max(3, settings.siegeEvery || 30) * 1000;
             await exclusive(() => scan({ ...opts, reason: "tự động" }));
           }
         }
