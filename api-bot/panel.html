@@ -130,7 +130,7 @@
   .sheet .sh-body { overflow:auto; padding:6px 14px calc(14px + env(safe-area-inset-bottom)); }
   .chips { display:flex; gap:6px; flex-wrap:wrap; margin:6px 0; }
   .chips button { padding:4px 10px; font-size:12.5px; border-radius:99px; } .chips button.on { background:#2a2550; border-color:var(--acc); }
-  #logs { font:12px/1.5 ui-monospace,Menlo,monospace; }
+  #logs { font:12px/1.5 ui-monospace,Menlo,monospace; padding:4px 10px; }
   #logs .ll { padding:3px 0; border-bottom:1px solid #1c1e27; white-space:pre-wrap; word-break:break-word; }
   #logs .lt { color:#7d8596; margin-right:6px; }
   #logs .ll.err { color:#ff8a8a; } #logs .ll.ok { color:#9be7a6; } #logs .ll.boss { color:#c9a7ff; } #logs .ll.loot { color:#ffc874; }
@@ -155,6 +155,11 @@
   <div class="page" id="p-home">
     <div class="card" id="xHero"></div>
     <div class="card">
+      <div class="ch"><h2>⏱ Sắp tới</h2><small class="pill" id="clock"></small></div>
+      <div id="timeline"></div>
+    </div>
+    <div class="mini" id="xStats"></div>
+    <div class="card">
       <div class="tiles">
         <label class="tile"><input type="checkbox" id="xianOn"><i>☯</i><b>Tiên giới</b></label>
         <label class="tile"><input type="checkbox" id="lowerOn"><i>🌾</i><b>Hạ giới</b></label>
@@ -164,11 +169,6 @@
         <label class="tile"><input type="checkbox" data-always="1" id="tAlways"><i>🕐</i><b>Canh 24/7</b></label>
       </div>
     </div>
-    <div class="card">
-      <div class="ch"><h2>⏱ Sắp tới</h2><small class="pill" id="clock"></small></div>
-      <div id="timeline"></div>
-    </div>
-    <div class="mini" id="xStats"></div>
   </div>
 
   <!-- ĐÁNH -->
@@ -210,7 +210,7 @@
   <!-- HẠ GIỚI -->
   <div class="page" id="p-lower">
     <div class="card">
-      <div class="ch"><h2>🌾 Hạ giới</h2><span class="pill" id="lowerBadge"></span></div>
+      <div class="ch"><button class="gear" data-tab="more">‹</button><h2>🌾 Hạ giới</h2><span class="pill" id="lowerBadge"></span></div>
       <div class="mini three" id="lStats"></div>
     </div>
     <div class="card">
@@ -223,10 +223,20 @@
     </div>
   </div>
 
+  <!-- NHẬT KÝ -->
+  <div class="page" id="p-log">
+    <div class="chips" id="filters"></div>
+    <div class="card" style="padding:6px 10px">
+      <label class="sw" style="padding:4px 0">Hiện cả dòng trạng thái lặp lại <small class="muted" id="stCount" style="margin:0"></small> <input type="checkbox" class="t" id="showStatus"></label>
+      <p class="muted" id="logInfo" style="margin:2px 0"></p>
+    </div>
+    <div class="card" id="logs"></div>
+  </div>
+
   <!-- THÊM -->
   <div class="page" id="p-more">
     <div class="menu">
-      <button data-open="sh-log"><i>📜</i><b>Nhật ký</b><small>Bot đã làm gì</small></button>
+      <button data-tab="lower" style="grid-column:1/-1;flex-direction:row;align-items:center;gap:10px"><i>🌾</i><span style="flex:1"><b>Hạ giới</b><br><small id="lowerMenu">…</small></span><span class="pill" id="lowerMenuBadge"></span></button>
       <button data-open="sh-manual"><i>🖐</i><b>Bấm tay</b><small>Thu, luyện, đột phá…</small></button>
       <button data-open="sh-xtasks"><i>✅</i><b>Việc tự làm</b><small>Bật/tắt từng việc Tiên giới</small></button>
       <button data-open="sh-xchoices"><i>🎛</i><b>Tùy chọn</b><small>Cây, đan, tầm bảo, săn</small></button>
@@ -240,7 +250,7 @@
   <button data-tab="home"><i>🏠</i>Tổng quan</button>
   <button data-tab="fight"><i>⚔️</i>Đánh</button>
   <button data-tab="forge"><i>⚒️</i>Rèn</button>
-  <button data-tab="lower"><i>🌾</i>Hạ giới</button>
+  <button data-tab="log"><i>📜</i>Nhật ký</button>
   <button data-tab="more"><i>☰</i>Thêm</button>
 </nav>
 </div>
@@ -274,12 +284,6 @@
 </div></div>
 <div class="sheet" id="sh-lchoices"><div class="sh-head"><b>🌱 Cây · con · nơi đi</b><button data-close>✕</button></div><div class="sh-body"><div id="lChoices"></div></div></div>
 <div class="sheet" id="sh-lmachines"><div class="sh-head"><b>🏭 Xưởng (món từng máy)</b><button data-close>✕</button></div><div class="sh-body"><p class="muted">Tự động = món đủ nguyên liệu mà kho đang ít nhất.</p><div id="lMachines"></div></div></div>
-<div class="sheet" id="sh-log" style="height:88dvh"><div class="sh-head"><b>📜 Nhật ký</b><button data-close>✕</button></div><div class="sh-body" id="logBody">
-  <div class="chips" id="filters"></div>
-  <label class="sw">Hiện cả dòng trạng thái lặp lại <small class="muted" id="stCount" style="margin:0"></small> <input type="checkbox" class="t" id="showStatus"></label>
-  <p class="muted" id="logInfo" style="margin:4px 0"></p>
-  <div id="logs"></div>
-</div></div>
 <div class="sheet" id="sh-help"><div class="sh-head"><b>❓ Hướng dẫn</b><button data-close>✕</button></div><div class="sh-body guide">
   <h3>📱 Dùng hằng ngày</h3>
   <ul>
@@ -341,14 +345,14 @@
 
   // ---- bảng trượt ----
   const closeSheets = () => { for (const s of $$(".sheet.open")) s.classList.remove("open"); $("#shade").classList.remove("on"); };
-  const openSheet = (id) => { closeSheets(); $("#" + id).classList.add("open"); $("#shade").classList.add("on"); if (id === "sh-log") loadLogs(); };
+  const openSheet = (id) => { closeSheets(); $("#" + id).classList.add("open"); $("#shade").classList.add("on"); };
   document.addEventListener("click", (e) => {
     const o = e.target.closest("[data-open]"); if (o) return openSheet(o.dataset.open);
     if (e.target.closest("[data-close]") || e.target.id === "shade") closeSheets();
   });
 
   async function loadLogs() {
-    if (!$("#sh-log").classList.contains("open")) return;
+    if (!$("#p-log").classList.contains("on")) return;
     const q = new URLSearchParams({ f: filter, all: $("#showStatus").checked ? "1" : "" });
     try { L = await (await fetch("/logs?" + q)).json(); } catch (e) { return; }
     $("#filters").innerHTML = FILTERS.map(([k, l]) => `<button data-f="${k}" class="${k === filter ? "on" : ""}">${l}${L.counts[k] ? ` <small>${L.counts[k]}</small>` : ""}</button>`).join("");
@@ -356,17 +360,18 @@
     $("#logInfo").textContent = `Hôm nay (${L.day.split("-").reverse().join("/")}) · ${L.total} dòng · mới nhất ở trên`;
     $("#logs").innerHTML = L.lines.length ? L.lines.map(([t, m]) => `<div class="ll ${lineClass(m)}"><span class="lt">${new Date(t).toLocaleTimeString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh" })}</span>${esc(m)}</div>`).join("") : '<div class="day">(không có dòng nào)</div>';
   }
-  $("#filters").onclick = (e) => { const b = e.target.closest("[data-f]"); if (b) { filter = b.dataset.f; $("#logBody").scrollTop = 0; loadLogs(); } };
+  $("#filters").onclick = (e) => { const b = e.target.closest("[data-f]"); if (b) { filter = b.dataset.f; $("main").scrollTop = 0; loadLogs(); } };
   $("#showStatus").onchange = () => loadLogs();
 
   function showTab(t) {
     if (!$("#p-" + t)) t = "home";
-    for (const b of $$("nav button")) b.classList.toggle("on", b.dataset.tab === t);
+    for (const b of $$("nav button")) b.classList.toggle("on", b.dataset.tab === (t === "lower" ? "more" : t));
     for (const p of $$(".page")) p.classList.toggle("on", p.id === "p-" + t);
     localStorage.tab = t;
     $("main").scrollTop = 0;
+    if (t === "log") loadLogs();
   }
-  for (const b of $$("nav button")) b.onclick = () => showTab(b.dataset.tab);
+  document.addEventListener("click", (e) => { const b = e.target.closest("[data-tab]"); if (b) showTab(b.dataset.tab); });
   showTab(localStorage.tab);
 
   // Chỉ vẽ lại ô chọn / công tắc khi cài đặt đổi (không làm mất thao tác đang dở)
@@ -514,6 +519,8 @@
     // ---- Hạ Giới ----
     const LS = st.lower, lo = s.lower, lc = ch.lower || {};
     badge("#lowerBadge", LS.enabled ? "● Bật" : "Tắt", LS.enabled ? "ok" : "");
+    badge("#lowerMenuBadge", LS.enabled ? "● Bật" : "Tắt", LS.enabled ? "ok" : "");
+    $("#lowerMenu").textContent = lo ? `Cấp ${lo.level} · ${fmt(lo.coins)} xu · ruộng ${lo.field}` : "Ruộng, chuồng, xưởng, nhận thưởng";
     $("#lStats").innerHTML = lo ? [
       mini("Cấp · Xu", `${lo.level} · ${fmt(lo.coins)}`),
       mini("🌾 Ruộng", esc(lo.field)), mini("🐄 Chuồng", esc(lo.animals)),
