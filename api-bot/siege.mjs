@@ -82,9 +82,10 @@ export function createSiege({ api, log, settings, getState, name, sleep, inWindo
   function planFor(v, x, catalog) {
     const a = v.cave.array || {};
     const T = S(catalog).talisman;
-    const base = Math.max(1, x.siegeDmg || 0);
+    // Máy chủ trả sẵn sức đánh vào ĐÚNG động phủ này (cave.dmg / dmgLit): phá tu sĩ cảnh giới thấp hơn chỉ ×1,5 thay vì ×3
+    const base = Math.max(1, v.cave.dmg || x.siegeDmg || 0);
     const lit = x.talisman && x.talisman.owner === v.p.id && v.now < x.talisman.until;
-    const boosted = Math.round(base * T.mul);
+    const boosted = v.cave.dmgLit || Math.round(base * T.mul);
     if (settings.siegeMode === "fixed") {
       if (a.hp > settings.siegeMaxHp) return { skip: `độ bền ${a.hp} > ${settings.siegeMaxHp}` };
       const dmg = lit ? boosted : base;
@@ -290,7 +291,7 @@ export function createSiege({ api, log, settings, getState, name, sleep, inWindo
       .filter((c) => !c.plan.skip)
       .sort((a, b) => a.plan.hits - b.plan.hits || a.plan.burn - b.plan.burn || a.v.cave.array.hp - b.v.cave.array.hp);
     if (manual) {
-      log(`[PHÁ TRẬN] Quét ${views.length} động phủ (${reason}) · linh lực ${x.qiLeft ?? 0}/${x.stats?.mp ?? "?"} · ${x.siegeDmg}/đòn · ${phuCount(x, catalog)} phù${hurtNow(x, now) ? " · đang trọng thương" : ""} · ${open.length} đang mở · ${closed.length} trận đủ điều kiện phá.`);
+      log(`[PHÁ TRẬN] Quét ${views.length} động phủ (${reason}) · linh lực ${x.qiLeft ?? 0}/${x.stats?.mp ?? "?"} · ${x.siegeDmg}/đòn (nhà cảnh giới thấp hơn ${Math.round((x.siegeDmg * (S(catalog).lowMul || S(catalog).atkMul)) / (S(catalog).atkMul || 1))}) · ${phuCount(x, catalog)} phù${hurtNow(x, now) ? " · đang trọng thương" : ""} · ${open.length} đang mở · ${closed.length} trận đủ điều kiện phá.`);
     }
     let stolen = 0;
     let broke = 0;

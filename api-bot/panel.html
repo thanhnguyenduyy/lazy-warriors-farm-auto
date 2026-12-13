@@ -283,6 +283,7 @@
 <div id="shade"></div>
 <div class="sheet" id="sh-siege"><div class="sh-head"><b>⚙ Cài đặt phá trận</b><button data-close>✕</button></div><div class="sh-body">
   <div id="siegeSw"></div><div id="siegeOpts"></div>
+  <p class="muted" id="dmgNote"></p>
   <p class="muted">Bot nghe chat thế giới và quét cả bảng theo chu kỳ chọn ở trên. Trận phá được bằng 1 đòn (kể cả cần đốt phù) thì phá liền; ruộng sắp chín thì giữ lại phá trước giờ chín ~8 phút rồi trộm 2 ô cùng lúc đúng giờ chín.</p>
 </div></div>
 <div class="sheet" id="sh-arena"><div class="sh-head"><b>⚙ Lịch Luận kiếm</b><button data-close>✕</button></div><div class="sh-body">
@@ -497,7 +498,7 @@
     $("#siegeStats").innerHTML = x ? [
       mini("⚡ Linh lực", `${x.qiLeft ?? "–"}/${x.mp ?? "–"}`),
       mini("📜 Phù", `${x.phu}${st.siegeTalisman ? "" : " (tắt)"}`),
-      mini("💥 1 đòn", `${dmg}${st.siegeTalisman && x.phu ? `/${dmgP}` : ""}`),
+      mini("💥 1 đòn", x.siegeDmgLow && x.siegeDmgLow !== dmg ? `${x.siegeDmgLow}–${dmg}` : `${dmg}`),
       mini(sg.broke || sg.stolen ? "Phá · trộm" : "Quét lúc", sg.broke || sg.stolen ? `${sg.broke} · ${sg.stolen} ô` : sg.lastScan ? hm(sg.lastScan) : "–", sg.broke || sg.stolen ? "good" : ""),
     ].join("") : "";
     once("#siegeSw", JSON.stringify([st.tasks.siege, st.tasks.steal, st.siegeFrom, st.siegeTo]),
@@ -517,6 +518,7 @@
         : row("Dùng Phá Trận Phù", sel('data-sphu="1"', [["1", `Có (trận ${2 * dmg + 1}–${2 * dmgP})`], ["0", "Không"]], st.siegeTalisman ? "1" : "0")),
       row("Quét toàn bộ mỗi", `<select data-siege="siegeEvery">${[3, 5, 10, 15, 30, 60].map((v) => `<option value="${v}" ${v === st.siegeEvery ? "selected" : ""}>${v} giây</option>`).join("")}</select>`),
     ].join(""));
+    $("#dmgNote").innerHTML = x ? `💥 Sức 1 đòn: nhà <b>cùng / cao hơn</b> cảnh giới ${dmg} (có phù ${dmgP}) · nhà <b>cảnh giới thấp hơn</b> chỉ ${x.siegeDmgLow ?? "?"} (có phù ${Math.round((x.siegeDmgLow || 0) * 1.5)}). Bot tính theo đúng từng nhà.` : "";
     $("#seenList").innerHTML = (sg.ripeList || []).length ? sg.ripeList.map((e) =>
       `<div class="line"><span>🌿 <b style="color:var(--text)">${esc(e.who)}</b>${e.herbs ? ` · ${esc(e.herbs)}` : ""}</span><span>${e.next ? `chín <b>${hm(e.next, Date.now())}</b>` : esc(e.plan)}</span></div>`).join("")
       : '<p class="muted" style="margin:2px 0 0">🌿 Chưa thấy ruộng nhà nào (chỉ thấy khi trận của họ đang mở).</p>';

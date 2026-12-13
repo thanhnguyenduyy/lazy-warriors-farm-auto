@@ -652,6 +652,7 @@ function summarize(x, now) {
     qiLeft: x.qiLeft,
     phu: x.bag?.pha_tran_phu || 0,
     siegeDmg: x.siegeDmg,
+    siegeDmgLow: Math.round((x.siegeDmg * (X().siege?.lowMul || X().siege?.atkMul || 1)) / (X().siege?.atkMul || 1)), // đánh nhà cảnh giới thấp hơn
     mp: x.stats?.mp,
     hurtUntil: x.hurt && now < x.hurt.until ? x.hurt.until : null,
     huntPerDay: X().hunt.perDay,
