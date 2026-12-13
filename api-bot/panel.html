@@ -81,6 +81,10 @@
   .tile.on::after { background:var(--ok); box-shadow:0 0 6px var(--ok); }
   button.tile { font:inherit; color:inherit; text-align:left; }
   .tile.hours::after { display:none; }
+  .tile.st span { min-width:0; display:flex; flex-direction:column; line-height:1.15; }
+  .tile.st small { font-size:10.5px; color:var(--muted); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .tile.st.on small { color:#8ff0bf; }
+  .tile.st.hours b { color:#aab8ff; }
   .tile.hours span { min-width:0; display:flex; flex-direction:column; line-height:1.15; }
   .tile.hours small { font-size:10px; color:var(--muted); white-space:nowrap; }
   .tile.hours b { color:#aab8ff; font-size:12.5px; }
@@ -170,14 +174,7 @@
     </div>
     <div class="mini" id="xStats"></div>
     <div class="card">
-      <div class="tiles">
-        <label class="tile"><input type="checkbox" id="xianOn"><i>☯</i><b>Tiên giới</b></label>
-        <label class="tile"><input type="checkbox" id="lowerOn"><i>🌾</i><b>Hạ giới</b></label>
-        <label class="tile"><input type="checkbox" data-xtask="arena"><i>🗡</i><b>Luận kiếm</b></label>
-        <label class="tile"><input type="checkbox" data-xtask="siege"><i>⚔</i><b>Phá trận</b></label>
-        <label class="tile"><input type="checkbox" data-xtask="steal"><i>🤲</i><b>Trộm</b></label>
-        <button class="tile hours" data-open="sh-siege"><i>⏰</i><span><small>Giờ phá·trộm</small><b class="hoursTxt">…</b></span></button>
-      </div>
+      <div class="tiles" id="homeStatus"></div>
     </div>
   </div>
 
@@ -236,7 +233,7 @@
   <!-- HẠ GIỚI -->
   <div class="page" id="p-lower">
     <div class="card">
-      <div class="ch"><button class="gear" data-tab="more">‹</button><h2>🌾 Hạ giới</h2><span class="pill" id="lowerBadge"></span></div>
+      <div class="ch"><button class="gear" data-tab="more">‹</button><h2>🌾 Tự động Hạ giới</h2><span class="pill" id="lowerBadge"></span><input type="checkbox" class="t" id="lowerOn"></div>
       <div class="mini three" id="lStats"></div>
     </div>
     <div class="card">
@@ -295,7 +292,7 @@
 <div class="sheet" id="sh-forgehelp"><div class="sh-head"><b>⚒ Khí lô tự rèn</b><button data-close>✕</button></div><div class="sh-body">
   <p class="muted">Bot rèn lần lượt từ trên xuống: món đã có thì bỏ qua, thiếu nguyên liệu thì rèn món kế. Có phôi thì Tôi luyện (−30% nguyên liệu, mất phôi dù thành hay bại). Xong tự mở lò và mặc / cầm món mới nếu tốt hơn. Không rèn trùng giờ boss / Luận kiếm tối CN nếu đang mặc phôi.</p>
 </div></div>
-<div class="sheet" id="sh-xtasks"><div class="sh-head"><b>✅ Việc tự làm — Tiên giới</b><button data-close>✕</button></div><div class="sh-body"><div id="xTasks"></div></div></div>
+<div class="sheet" id="sh-xtasks"><div class="sh-head"><b>✅ Việc tự làm — Tiên giới</b><button data-close>✕</button></div><div class="sh-body"><label class="sw" style="font-weight:700;font-size:15px">☯ Tự động Tiên giới (công tắc chính) <input type="checkbox" class="t" id="xianOn"></label><div id="xTasks"></div></div></div>
 <div class="sheet" id="sh-xchoices"><div class="sh-head"><b>🎛 Tùy chọn Tiên giới</b><button data-close>✕</button></div><div class="sh-body"><div id="xChoices"></div></div></div>
 <div class="sheet" id="sh-manual"><div class="sh-head"><b>🖐 Bấm tay</b><button data-close>✕</button></div><div class="sh-body">
   <div class="btns">
@@ -317,7 +314,7 @@
   <ul>
     <li>Thấy <span class="pill ok">LÀM THẬT</span> <span class="pill ok">Đang chạy</span> là ổn, không cần làm gì.</li>
     <li><b>⏸</b> (góc trên) khi muốn tự chơi tay → xong bấm <b>▶</b>. <b>↻</b> = chạy 1 lượt ngay.</li>
-    <li><b>Tổng quan</b>: ô có chấm xanh là đang bật — bấm vào ô để bật/tắt. "Sắp tới" là giờ các việc xong, xếp theo thứ tự.</li>
+    <li><b>Tổng quan</b>: ô có chấm xanh là đang bật (chỉ để xem) — bấm vào ô để tới chỗ bật/tắt việc đó. "Sắp tới" là giờ các việc xong, xếp theo thứ tự.</li>
     <li>Nút <b>⚙</b> trên mỗi thẻ mở phần cài đặt của thẻ đó.</li>
     <li><b>⏰ Giờ phá·trộm</b>: "Cả ngày" = canh 24/7; "5h – 24h" = chỉ phá / trộm trong khung giờ đó. Bấm vào ô để đổi.</li>
     <li>Boss · Luận kiếm, Rèn, Hạ giới nằm trong <b>☰ Thêm</b>.</li>
@@ -437,6 +434,16 @@
     $("#lowerOn").checked = !!st.lower.enabled;
     for (const i of $$("input[data-xtask]")) i.checked = !!st.tasks[i.dataset.xtask];
     const hoursTxt = always ? "Cả ngày" : `${st.siegeFrom}h – ${st.siegeTo}h`;
+    const stTile = (ic, label, on, target, txt, cls = "") =>
+      `<button class="tile st ${on ? "on" : ""} ${cls}" ${target}><i>${ic}</i><span><b>${label}</b><small>${txt ?? (on ? "Bật" : "Tắt")}</small></span></button>`;
+    $("#homeStatus").innerHTML = [
+      stTile("☯", "Tiên giới", st.xianEnabled, 'data-open="sh-xtasks"'),
+      stTile("🌾", "Hạ giới", st.lower.enabled, 'data-tab="lower"'),
+      stTile("🗡", "Luận kiếm", st.tasks.arena, 'data-tab="fight"'),
+      stTile("⚔", "Phá trận", st.tasks.siege, 'data-tab="siege"'),
+      stTile("🤲", "Trộm", st.tasks.steal, 'data-tab="siege"'),
+      stTile("⏰", hoursTxt, false, 'data-open="sh-siege"', "giờ phá·trộm", "hours"),
+    ].join("");
     for (const e of $$(".hoursTxt")) e.textContent = hoursTxt;
 
     // ---- Tổng quan ----
