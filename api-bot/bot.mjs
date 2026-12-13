@@ -305,13 +305,22 @@ async function doFurnace(x, now) {
       && Object.entries(heal.input).every(([id, n]) => (x.bag[id] || 0) >= n)) {
     pillId = HEAL_PILL; // thiếu Hồi Xuân Đan cho boss -> luyện bù trước
   }
-  const pill = X().pills[pillId];
+  let pill = X().pills[pillId];
   if (!pill) return log(`[BOT] Không có đan "${pillId}".`);
-  const missing = Object.entries(pill.input).filter(([id, n]) => (x.bag[id] || 0) < n);
+  const lacks = (p) => Object.entries(p.input).filter(([id, n]) => (x.bag[id] || 0) < n);
+  const missing = lacks(pill);
+  let note = pillId === HEAL_PILL ? ` (cho boss: có ${pillCount(x, HEAL_PILL)}/${settings.healKeep} viên)` : "";
   if (missing.length) {
-    return log(`[BOT] ${pill.name}: thiếu ${missing.map(([id, n]) => `${id} ${x.bag[id] || 0}/${n}`).join(", ")}.`);
+    const lackTxt = `${pill.name}: thiếu ${missing.map(([id, n]) => `${itemName(id)} ${x.bag[id] || 0}/${n}`).join(", ")}`;
+    // Không để lò đứng không: luyện tạm đan tu vi tốt nhất (tu vi kỳ vọng / giờ) đang mở và đủ nguyên liệu
+    const me = stageIdx(x.realm, x.stage);
+    const alt = Object.entries(X().pills)
+      .filter(([id, p]) => id !== pillId && p.xp > 0 && !p.breach && me >= stageIdx(p.realm || 0, p.stage ?? 0) && !lacks(p).length)
+      .sort(([, a], [, b]) => (b.xp * (b.rate ?? 1)) / b.time - (a.xp * (a.rate ?? 1)) / a.time)[0];
+    if (!alt) return log(`[BOT] ${lackTxt}.`);
+    [pillId, pill] = alt;
+    note = ` (tạm thay — ${lackTxt})`;
   }
-  const note = pillId === HEAL_PILL ? ` (cho boss: có ${pillCount(x, HEAL_PILL)}/${settings.healKeep} viên)` : "";
   await act({ type: "xianBrew", pill: pillId }, `Luyện ${pill.name}${note}`);
 }
 
