@@ -98,6 +98,13 @@
     <div class="card"><div class="grid" id="bossStats"></div></div>
     <div class="card"><div class="grid" id="sbossStats"></div></div>
     <div class="card">
+      <b>⚒ Khí lô — tự rèn theo hàng đợi</b>
+      <div id="forgeSw" style="margin-top:6px"></div>
+      <div class="grid" id="forgeStats" style="margin-top:6px"></div>
+      <details style="margin-top:8px"><summary>Hàng đợi rèn (tích món muốn rèn, ↑ để đưa lên trước)</summary><div id="forgeList"></div></details>
+      <p class="muted">Bot rèn lần lượt từ trên xuống: món đã có thì bỏ qua, thiếu nguyên liệu thì rèn món kế. Có phôi thì Tôi luyện (−30% nguyên liệu, mất phôi dù thành hay bại). Xong tự mở lò và mặc / cầm món mới nếu tốt hơn. Phôi đang mặc thì không rèn trùng giờ boss / Luận kiếm tối CN.</p>
+    </div>
+    <div class="card">
       <b>🗡 Luận kiếm đài</b>
       <div class="grid" id="arenaStats" style="margin-top:6px"></div>
       <div id="arenaOpts" style="margin-top:6px"></div>
@@ -311,6 +318,21 @@
       stat("Máu Boss tông", `${(sb.hp || 0).toLocaleString("vi")}/${(sb.max || 0).toLocaleString("vi")}`),
       stat("Bạn", `${(sb.mine?.d || 0).toLocaleString("vi")} · hạng ${sb.mine?.rank ?? "–"}`),
     ].join("") : stat("Boss tông", "Chưa có (chưa vào tông?)");
+    const fq = st.forgeQueue || [], gl = ch.gear || [], fs = s.forge || {};
+    once("#forgeSw", JSON.stringify([st.tasks.forge, st.forgeTemper]),
+      sw("Tự rèn theo hàng đợi", 'data-xtask="forge"', st.tasks.forge) +
+      sw("Dùng phôi (Tôi luyện) khi có", 'data-ftemper="1"', st.forgeTemper !== false));
+    $("#forgeStats").innerHTML = [
+      stat("Khí lô", x?.smith ? `${esc(x.smith.name)} · ${hm(x.smith.readyAt, x.now)}` : "Đang nghỉ"),
+      stat("Món kế", fs.wait ? esc(fs.wait) : fs.next ? esc(fs.next) : "–"),
+      ...(fs.notes?.length ? [stat("Bỏ qua", fs.notes.map(esc).join("<br>"))] : []),
+    ].join("");
+    const order = [...fq.filter((id) => gl.some((g) => g.id === id)), ...gl.map((g) => g.id).filter((id) => !fq.includes(id))];
+    once("#forgeList", JSON.stringify([fq, gl.map((g) => g.id)]), order.map((id) => {
+      const g = gl.find((v) => v.id === id), i = fq.indexOf(id);
+      return row(`${i >= 0 ? `<b>${i + 1}.</b> ` : ""}${esc(g.name)} <small>${esc(g.slot)}${g.el ? ` · ${esc(g.el)}` : ""}</small>`,
+        `<span>${i > 0 ? `<button data-fup="${id}">↑</button> ` : ""}<input type="checkbox" data-fq="${id}" ${i >= 0 ? "checked" : ""}></span>`);
+    }).join(""));
     const ar = s.arena;
     $("#arenaStats").innerHTML = ar ? [
       stat("Hạng", `${ar.rank ?? "–"}/${ar.size ?? "–"} · quà tuần ${ar.prize ?? 0} linh thạch`),
@@ -372,6 +394,12 @@
     save({ dryRun: !S.settings.dryRun });
   };
   $("#run").onclick = async () => { await post("/run"); toast("Đang chạy 1 lượt…"); setTimeout(refresh, 4000); };
+  document.addEventListener("click", (e) => {
+    const id = e.target.dataset?.fup;
+    if (!id) return;
+    const q = [...(S.settings.forgeQueue || [])], i = q.indexOf(id);
+    if (i > 0) { [q[i - 1], q[i]] = [q[i], q[i - 1]]; save({ forgeQueue: q }); }
+  });
   for (const btn of $$("[data-act]")) btn.onclick = async () => {
     if (btn.dataset.act === "break" && !confirm("Đột phá ngay?")) return;
     btn.disabled = true;
@@ -388,6 +416,8 @@
     if (d.hour) return save({ huntFrom: Number(t.value) });
     if (d.arena) return save({ arenaAt: Number(t.value) });
     if (d.reserve) return save({ arenaReserve: Number(t.value) });
+    if (d.ftemper) return save({ forgeTemper: t.checked });
+    if (d.fq) { const q = (S.settings.forgeQueue || []).filter((id) => id !== d.fq); if (t.checked) q.push(d.fq); return save({ forgeQueue: q }); }
     if (d.heal) return save({ healKeep: Number(t.value) });
     if (d.siege) return save({ [d.siege]: Number(t.value) });
     if (d.swin) return save(t.value === "always" ? { siegeFrom: 0, siegeTo: 24 } : { siegeFrom: 5, siegeTo: 24 });

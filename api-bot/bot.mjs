@@ -50,6 +50,7 @@ const settings = {
     furnace: on("TASK_FURNACE"), // Mở lò + luyện đan
     trek: on("TASK_TREK"), // Tầm bảo
     zoo: on("TASK_ZOO"), // Thú viên: thu sản vật + cho ăn
+    forge: on("TASK_FORGE"), // Khí lô: tự rèn theo hàng đợi settings.forgeQueue
     secret: on("TASK_SECRET", false), // Bí cảnh: vào hết lượt mỗi ngày (miễn phí + lượt thêm dùng Truyền Tống Phù) — mặc định TẮT
     boss: on("TASK_BOSS"), // Boss Tiên giới 20:30
     sboss: on("TASK_SBOSS"), // Boss tông 21:00 (không uống đan)
@@ -69,7 +70,9 @@ const settings = {
   huntFrom: Number(conf("HUNT_FROM_HOUR", 8)), // CHỈ săn trong khung giờ này (8:00–8:59 giờ VN), đánh liền hết lượt
   arenaAt: Number(conf("ARENA_AT_MIN", 23 * 60 + 40)), // giờ đánh Luận kiếm tối CN (phút trong ngày, mặc định 23:40)
   arenaReserve: Number(conf("ARENA_RESERVE", 1)), // để dành N lượt tới 23:55 đánh chốt hạ (bị tụt hạng thì giành lại, không thì leo tiếp)
-  arenaSamples: [], // các đòn đã thấy trong trận Luận kiếm (học công thức sát thương)
+  arenaSamples: [],
+  forgeQueue: ["huyet_con", "huyet_ho_lo", "huyet_giap", "huyet_quan", "phong_ngoa", "huyet_boi", "huyet_kiem", "xich_dao", "huyet_thuong", "huyet_bua"], // thứ tự ưu tiên rèn
+  forgeTemper: true, // có phôi thì Tôi luyện (−30% nguyên liệu, mất phôi) // các đòn đã thấy trong trận Luận kiếm (học công thức sát thương)
   xianEnabled: on("XIAN_ENABLED"),
   lower: { ...defaultLowerSettings(), enabled: on("LOWER_ENABLED") },
 };
@@ -394,6 +397,97 @@ async function doSecret(x) {
   }
 }
 
+// ---------- Khí lô: tự rèn theo hàng đợi (user 13/12/2026) ----------
+// settings.forgeQueue = danh sách món theo thứ tự ưu tiên. Món đã có thì bỏ qua (giáp trụ rèn 1 lần; vũ khí / pháp bảo: đã có 1 cây
+// loại đó là xong), thiếu nguyên liệu thì rèn món kế. Có phôi (Tôi luyện) thì dùng phôi (−30% nguyên liệu, mất phôi dù thành / bại).
+// Phôi đang mặc / đang cầm (game tháo ra lúc rèn) -> không bắt đầu nếu lúc rèn trùng giờ boss (20:25–21:35) hay Luận kiếm tối CN (3 phút trước settings.arenaAt – 24:00).
+// Xong: mở lò, ghi kết quả, món mới tốt hơn thì mặc / cầm (vũ khí: đo lại chỉ số thật rồi cầm cây mạnh nhất).
+const ROLLED_SLOTS = ["weapon", "treasure"];
+const forgeNote = {}; // id -> lý do bỏ qua đã ghi (chỉ ghi nhật ký khi đổi)
+const vnMinuteMs = (t, min) => t - (minuteVN(t) * 60_000 + (t % 60_000)) + min * 60_000; // mốc hh:mm (phút trong ngày) cùng ngày VN với t
+function busyWindows(start) {
+  const b = X().boss;
+  const sb = X().sect?.boss;
+  const from = b.hour * 60 + b.minute - 5;
+  const to = sb ? sb.hour * 60 + sb.minute + sb.minutes + 5 : b.hour * 60 + b.minute + b.minutes + 5;
+  const out = [];
+  for (const d of [0, 1]) {
+    const day = start + d * 86_400_000;
+    out.push([vnMinuteMs(day, from), vnMinuteMs(day, to), "giờ boss"]);
+    if (weekdayVN(day) === "Sun" && settings.tasks.arena) out.push([vnMinuteMs(day, settings.arenaAt - 3), vnMinuteMs(day, 24 * 60), "Luận kiếm tối CN"]);
+  }
+  return out;
+}
+const forgeOwned = (x, id) => (ROLLED_SLOTS.includes(X().gear[id]?.slot) ? (x.arms || []).some((a) => a.id === id) : (x.gear || []).includes(id));
+function forgeNext(x, now) {
+  for (const k of Object.keys(forgeNote)) if (k !== "__wait") delete forgeNote[k]; // ghi lại lý do theo kho hiện tại
+  for (const id of settings.forgeQueue || []) {
+    const g = X().gear[id];
+    if (!g || forgeOwned(x, id) || x.realm < g.tier) continue;
+    if (ROLLED_SLOTS.includes(g.slot) && (x.arms || []).filter((a) => X().gear[a.id]?.slot === g.slot).length >= X().arms.max) {
+      forgeNote[id] = `${g.name}: kho ${X().slots[g.slot].name} đã đủ ${X().arms.max} món`;
+      continue;
+    }
+    const t = settings.forgeTemper !== false ? x.temper?.[id] : null;
+    const input = t ? t.input : g.input;
+    const lack = Object.entries(input).filter(([m, n]) => (x.bag[m] || 0) < n);
+    if (lack.length) {
+      forgeNote[id] = `${g.name}: thiếu ${lack.map(([m, n]) => `${itemName(m)} ${x.bag[m] || 0}/${n}`).join(", ")}`;
+      continue;
+    }
+    if (t?.worn) {
+      const dur = (X().forgeTime[g.slot] ?? X().forgeTime.armor) * 1000;
+      const clash = busyWindows(now).find(([a, b]) => now < b && now + dur > a);
+      if (clash) return { id, g, t, wait: `${g.name}: phôi ${t.base} đang dùng, rèn bây giờ trùng ${clash[2]} — chờ` };
+    }
+    return { id, g, t };
+  }
+  return null;
+}
+async function wearIfBetter(x, id, tag) {
+  const g = X().gear[id];
+  if (!g) return;
+  if (g.slot === "weapon") {
+    armStats = null;
+    await measureArms(tag).catch((error) => log(`${tag} Đo vũ khí lỗi: ${error.message}`));
+    return;
+  }
+  if (g.slot === "treasure") {
+    const val = (a) => (X().gear[a.id]?.stats?.atk || 0) * (a.dmg || 1) * (1 + 0.05 * (x.enh?.[a.id] || 0));
+    const best = (x.arms || []).filter((a) => X().gear[a.id]?.slot === "treasure").sort((a, b) => val(b) - val(a))[0];
+    if (best && x.trs !== best.u) await act({ type: "xianWield", arm: best.u }, `${tag} Cầm pháp bảo mạnh nhất: ${name("gear", best.id)}`);
+    return;
+  }
+  const cur = X().gear[x.equip?.[g.slot]];
+  if (x.equip?.[g.slot] !== id && (!cur || g.tier > cur.tier)) await act({ type: "xianWield", gear: id }, `${tag} Mặc ${g.name}`);
+}
+async function doForge(x, now) {
+  const tag = "[RÈN]";
+  if (x.smith && now >= x.smith.readyAt) {
+    const ok = await act({ type: "xianForgeTake" }, `${tag} Mở Khí lô (${name("gear", x.smith.gear)})`);
+    if (!ok) return;
+    ({ x, now } = await getState());
+    const f = x.forge;
+    if (f?.ok) {
+      const a = (x.arms || []).find((arm) => arm.u === f.u);
+      log(`${tag} THÀNH ${name("gear", f.gear)}${a ? ` — Công ×${a.dmg}${a.crit ? `, chí mạng ${Math.round(a.crit * 1000) / 10}%` : ""}, phẩm ${X().arms.quality[a.q >= X().arms.roll.masterAt ? 2 : a.q >= X().arms.roll.fineAt ? 1 : 0]}` : ""}.`);
+      await wearIfBetter(x, f.gear, tag);
+      ({ x, now } = await getState());
+    } else if (f) log(`${tag} BẠI ${name("gear", f.gear)} — mất nguyên liệu${x.temper ? " (và phôi nếu có)" : ""}.`);
+  }
+  const next = forgeNext(x, now);
+  status.forge = { next: next ? next.g.name : null, wait: next?.wait ?? null, notes: Object.entries(forgeNote).filter(([k]) => k !== "__wait").map(([, v]) => v) };
+  if (x.smith || !next) return; // đang rèn / hết việc
+  if (next.wait) {
+    if (forgeNote.__wait !== next.wait) log(`${tag} ${next.wait}.`);
+    forgeNote.__wait = next.wait;
+    return;
+  }
+  delete forgeNote.__wait;
+  const label = `${tag} Rèn ${next.g.name}${next.t ? ` dùng phôi ${next.t.base} (−${Math.round(X().temper * 100)}% nguyên liệu)` : ""}`;
+  await act(next.t ? { type: "xianForge", gear: next.id, base: true } : { type: "xianForge", gear: next.id }, label);
+}
+
 async function doTrek(x, now) {
   let away = Boolean(x.trek);
   if (x.trek && now >= x.trek.readyAt) {
@@ -559,6 +653,7 @@ function summarize(x, now) {
     mp: x.stats?.mp,
     hurtUntil: x.hurt && now < x.hurt.until ? x.hurt.until : null,
     huntPerDay: X().hunt.perDay,
+    smith: x.smith ? { name: name("gear", x.smith.gear), readyAt: x.smith.readyAt } : null,
   };
   status.updatedAt = Date.now();
 }
@@ -588,6 +683,7 @@ async function xianRound(readOnly = false) {
     ["furnace", doFurnace],
     ["trek", doTrek],
     ["zoo", doZoo],
+    ["forge", doForge],
     ["secret", doSecret],
     ["hunt", doHunt],
   ];
@@ -1119,6 +1215,7 @@ function choices() {
     pills: list("pills"),
     places: list("places"),
     beasts: Object.entries(X().beasts).map(([id, d]) => ({ id, name: d.name, locked: beastLocked(x, d) })),
+    gear: Object.entries(X().gear).filter(([, g]) => g.tier === Math.min(x.realm, 3) && X().slots[g.slot]).map(([id, g]) => ({ id, name: g.name, slot: X().slots[g.slot].name, el: g.el ? name("elements", g.el) : null })),
   };
 }
 
@@ -1209,6 +1306,8 @@ async function startPanel() {
               if (m && typeof v === "string" && (v === "auto" || v === "off" || m.recipes.includes(v))) L.machines[kind] = v;
             }
           }
+          if (Array.isArray(body.forgeQueue) && body.forgeQueue.length <= 30 && catalog && body.forgeQueue.every((id) => X().gear[id])) settings.forgeQueue = [...new Set(body.forgeQueue)];
+          if (typeof body.forgeTemper === "boolean") settings.forgeTemper = body.forgeTemper;
           if (body.tasks && typeof body.tasks === "object") {
             for (const [k, v] of Object.entries(body.tasks)) if (k in settings.tasks && typeof v === "boolean") settings.tasks[k] = v;
           }
