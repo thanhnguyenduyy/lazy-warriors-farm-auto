@@ -79,6 +79,15 @@
   .tile.on { background:#172a24; border-color:#2b6b4f; }
   .tile.on i { filter:none; } .tile.on b { color:var(--text); }
   .tile.on::after { background:var(--ok); box-shadow:0 0 6px var(--ok); }
+  button.tile { font:inherit; color:inherit; text-align:left; }
+  .tile.hours::after { display:none; }
+  .tile.hours span { min-width:0; display:flex; flex-direction:column; line-height:1.15; }
+  .tile.hours small { font-size:10px; color:var(--muted); white-space:nowrap; }
+  .tile.hours b { color:#aab8ff; font-size:12.5px; }
+  .tile.hours i { filter:none; }
+  .recent .line { font-size:12.5px; }
+  .recent .line span:first-child { color:#7d8596; font-variant-numeric:tabular-nums; }
+  .recent .line span:last-child { text-align:left; flex:1; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
   .tiles.small .tile { padding:7px 7px; } .tiles.small .tile b { font-size:12px; }
 
   /* lịch sắp tới */
@@ -116,7 +125,8 @@
   .fq button { padding:1px 9px; font-size:13px; }
   .fq.off { opacity:.55; }
   .menu { display:grid; grid-template-columns:1fr 1fr; gap:8px; }
-  .menu button { padding:14px 10px; text-align:left; display:flex; flex-direction:column; gap:3px; background:linear-gradient(180deg,var(--card2),var(--card)); border-radius:14px; }
+  .menu button:not([style]):not(#dry) small { display:none; }
+  .menu button { padding:10px 10px; text-align:left; display:flex; flex-direction:column; gap:3px; background:linear-gradient(180deg,var(--card2),var(--card)); border-radius:14px; }
   .menu button i { font-style:normal; font-size:22px; } .menu button b { font-size:14px; } .menu button small { color:var(--muted); font-size:11.5px; }
   .muted { color:var(--muted); font-size:12.5px; margin:6px 0 0; line-height:1.45; }
 
@@ -163,27 +173,43 @@
       <div class="tiles">
         <label class="tile"><input type="checkbox" id="xianOn"><i>☯</i><b>Tiên giới</b></label>
         <label class="tile"><input type="checkbox" id="lowerOn"><i>🌾</i><b>Hạ giới</b></label>
-        <label class="tile"><input type="checkbox" data-xtask="arena" id="tArena"><i>🗡</i><b>Luận kiếm</b></label>
-        <label class="tile"><input type="checkbox" data-xtask="siege" id="tSiege"><i>⚔</i><b>Phá trận</b></label>
-        <label class="tile"><input type="checkbox" data-xtask="steal" id="tSteal"><i>🤲</i><b>Trộm</b></label>
-        <label class="tile"><input type="checkbox" data-always="1" id="tAlways"><i>🕐</i><b>Canh 24/7</b></label>
+        <label class="tile"><input type="checkbox" data-xtask="arena"><i>🗡</i><b>Luận kiếm</b></label>
+        <label class="tile"><input type="checkbox" data-xtask="siege"><i>⚔</i><b>Phá trận</b></label>
+        <label class="tile"><input type="checkbox" data-xtask="steal"><i>🤲</i><b>Trộm</b></label>
+        <button class="tile hours" data-open="sh-siege"><i>⏰</i><span><small>Giờ phá·trộm</small><b class="hoursTxt">…</b></span></button>
       </div>
     </div>
   </div>
 
-  <!-- ĐÁNH -->
-  <div class="page" id="p-fight">
-    <div class="card" id="bosses"></div>
+  <!-- PHÁ·TRỘM -->
+  <div class="page" id="p-siege">
     <div class="card">
-      <div class="ch"><h2>⚔ Phá trận &amp; trộm</h2><span class="pill" id="siegeBadge"></span><button class="gear" data-open="sh-siege">⚙</button></div>
-      <div class="mini" id="siegeStats"></div>
-      <div class="btns three">
+      <div class="ch"><h2>⚔ Phá trận &amp; 🤲 Trộm</h2><span class="pill" id="siegeBadge"></span><button class="gear" data-open="sh-siege">⚙</button></div>
+      <div class="tiles">
+        <label class="tile"><input type="checkbox" data-xtask="siege"><i>⚔</i><b>Phá trận</b></label>
+        <label class="tile"><input type="checkbox" data-xtask="steal"><i>🤲</i><b>Trộm</b></label>
+        <button class="tile hours" data-open="sh-siege"><i>⏰</i><span><small>Giờ phá·trộm</small><b class="hoursTxt">…</b></span></button>
+      </div>
+      <div class="mini" id="siegeStats" style="margin-top:7px"></div>
+      <div class="btns">
         <button class="primary" data-act="siegeNow">⚔ Phá ngay</button>
         <button class="primary" data-act="stealNow">🤲 Trộm ngay</button>
-        <button data-act="huntNow">🐺 Săn ngay</button>
       </div>
-      <div class="list" id="seenList" style="margin-top:6px"></div>
     </div>
+    <div class="card">
+      <div class="ch"><h2>🌿 Ruộng sắp chín</h2><small class="muted" style="margin:0">thấy khi trận mở</small></div>
+      <div class="list" id="seenList"></div>
+    </div>
+    <div class="card">
+      <div class="ch"><h2>🕘 Vừa phá / trộm</h2><button class="gear" data-tab="log" data-logf="PHÁ TRẬN|TRỘM" title="Xem hết">›</button></div>
+      <div class="recent" id="recent"></div>
+    </div>
+  </div>
+
+  <!-- BOSS · LUẬN KIẾM -->
+  <div class="page" id="p-fight">
+    <div class="ch" style="margin:0"><button class="gear" data-tab="more">‹</button><h2>Boss · Luận kiếm</h2></div>
+    <div class="card" id="bosses"></div>
     <div class="card">
       <div class="ch"><h2>🗡 Luận kiếm đài</h2><span class="pill" id="arenaBadge"></span><button class="gear" data-open="sh-arena">⚙</button></div>
       <div id="arenaStats"></div>
@@ -197,7 +223,7 @@
   <!-- RÈN -->
   <div class="page" id="p-forge">
     <div class="card">
-      <div class="ch"><h2>⚒ Khí lô</h2><span class="pill" id="forgeBadge"></span><button class="gear" data-open="sh-forgehelp">?</button></div>
+      <div class="ch"><button class="gear" data-tab="more">‹</button><h2>⚒ Khí lô</h2><span class="pill" id="forgeBadge"></span><button class="gear" data-open="sh-forgehelp">?</button></div>
       <div id="forgeStats"></div>
       <div id="forgeSw" style="margin-top:4px"></div>
     </div>
@@ -236,6 +262,8 @@
   <!-- THÊM -->
   <div class="page" id="p-more">
     <div class="menu">
+      <button data-tab="fight" style="grid-column:1/-1;flex-direction:row;align-items:center;gap:10px"><i>🐉</i><span style="flex:1"><b>Boss · Luận kiếm</b><br><small id="fightMenu">…</small></span><span class="pill" id="fightMenuBadge"></span></button>
+      <button data-tab="forge" style="grid-column:1/-1;flex-direction:row;align-items:center;gap:10px"><i>⚒</i><span style="flex:1"><b>Rèn (Khí lô)</b><br><small id="forgeMenu">…</small></span><span class="pill" id="forgeMenuBadge"></span></button>
       <button data-tab="lower" style="grid-column:1/-1;flex-direction:row;align-items:center;gap:10px"><i>🌾</i><span style="flex:1"><b>Hạ giới</b><br><small id="lowerMenu">…</small></span><span class="pill" id="lowerMenuBadge"></span></button>
       <button data-open="sh-manual"><i>🖐</i><b>Bấm tay</b><small>Thu, luyện, đột phá…</small></button>
       <button data-open="sh-xtasks"><i>✅</i><b>Việc tự làm</b><small>Bật/tắt từng việc Tiên giới</small></button>
@@ -248,8 +276,7 @@
 
 <nav>
   <button data-tab="home"><i>🏠</i>Tổng quan</button>
-  <button data-tab="fight"><i>⚔️</i>Đánh</button>
-  <button data-tab="forge"><i>⚒️</i>Rèn</button>
+  <button data-tab="siege"><i>🤲</i>Phá·Trộm</button>
   <button data-tab="log"><i>📜</i>Nhật ký</button>
   <button data-tab="more"><i>☰</i>Thêm</button>
 </nav>
@@ -279,6 +306,7 @@
     <button data-act="brew">⚗ Luyện đan</button>
     <button data-act="trekTake">🎁 Nhận tầm bảo</button>
     <button data-act="trek">🧭 Đi tầm bảo</button>
+    <button data-act="huntNow">🐺 Săn ngay</button>
     <button class="danger" data-act="break">⚡ Đột phá</button>
   </div>
 </div></div>
@@ -291,6 +319,8 @@
     <li><b>⏸</b> (góc trên) khi muốn tự chơi tay → xong bấm <b>▶</b>. <b>↻</b> = chạy 1 lượt ngay.</li>
     <li><b>Tổng quan</b>: ô có chấm xanh là đang bật — bấm vào ô để bật/tắt. "Sắp tới" là giờ các việc xong, xếp theo thứ tự.</li>
     <li>Nút <b>⚙</b> trên mỗi thẻ mở phần cài đặt của thẻ đó.</li>
+    <li><b>⏰ Giờ phá·trộm</b>: "Cả ngày" = canh 24/7; "5h – 24h" = chỉ phá / trộm trong khung giờ đó. Bấm vào ô để đổi.</li>
+    <li>Boss · Luận kiếm, Rèn, Hạ giới nằm trong <b>☰ Thêm</b>.</li>
   </ul>
   <h3>⚙ Bot chạy thế nào</h3>
   <ul>
@@ -362,16 +392,29 @@
   }
   $("#filters").onclick = (e) => { const b = e.target.closest("[data-f]"); if (b) { filter = b.dataset.f; $("main").scrollTop = 0; loadLogs(); } };
   $("#showStatus").onchange = () => loadLogs();
+  // vài dòng phá/trộm gần nhất cho tab Phá·Trộm
+  async function loadRecent() {
+    if (!$("#p-siege").classList.contains("on")) return;
+    let r; try { r = await (await fetch("/logs?" + new URLSearchParams({ f: "PHÁ TRẬN|TRỘM", n: 6 }))).json(); } catch (e) { return; }
+    $("#recent").innerHTML = r.lines.length ? r.lines.map(([t, m]) => `<div class="line"><span>${new Date(t).toLocaleTimeString("vi-VN", { hour: "2-digit", minute: "2-digit", timeZone: "Asia/Ho_Chi_Minh" })}</span><span>${esc(m.replace(/^\[(PHÁ TRẬN|TRỘM)\]\s*/, (_, k) => (k === "TRỘM" ? "🤲 " : "⚔ ")))}</span></div>`).join("")
+      : '<p class="muted" style="margin:2px 0">Hôm nay chưa phá / trộm lần nào.</p>';
+  }
 
   function showTab(t) {
     if (!$("#p-" + t)) t = "home";
-    for (const b of $$("nav button")) b.classList.toggle("on", b.dataset.tab === (t === "lower" ? "more" : t));
+    const sub = ["lower", "fight", "forge"].includes(t);
+    for (const b of $$("nav button")) b.classList.toggle("on", b.dataset.tab === (sub ? "more" : t));
     for (const p of $$(".page")) p.classList.toggle("on", p.id === "p-" + t);
     localStorage.tab = t;
     $("main").scrollTop = 0;
     if (t === "log") loadLogs();
+    if (t === "siege") loadRecent();
   }
-  document.addEventListener("click", (e) => { const b = e.target.closest("[data-tab]"); if (b) showTab(b.dataset.tab); });
+  document.addEventListener("click", (e) => {
+    const b = e.target.closest("[data-tab]"); if (!b) return;
+    if (b.dataset.logf) filter = b.dataset.logf;
+    showTab(b.dataset.tab);
+  });
   showTab(localStorage.tab);
 
   // Chỉ vẽ lại ô chọn / công tắc khi cài đặt đổi (không làm mất thao tác đang dở)
@@ -392,10 +435,9 @@
     const always = st.siegeFrom === 0 && st.siegeTo === 24;
     $("#xianOn").checked = !!st.xianEnabled;
     $("#lowerOn").checked = !!st.lower.enabled;
-    $("#tSiege").checked = !!st.tasks.siege;
-    $("#tSteal").checked = !!st.tasks.steal;
-    $("#tArena").checked = !!st.tasks.arena;
-    $("#tAlways").checked = always;
+    for (const i of $$("input[data-xtask]")) i.checked = !!st.tasks[i.dataset.xtask];
+    const hoursTxt = always ? "Cả ngày" : `${st.siegeFrom}h – ${st.siegeTo}h`;
+    for (const e of $$(".hoursTxt")) e.textContent = hoursTxt;
 
     // ---- Tổng quan ----
     const x = s.xian, now = x?.now || Date.now();
@@ -444,7 +486,7 @@
     const hourOpt = (from, to, v) => Array.from({ length: to - from + 1 }, (_, i) => from + i).map((h) => `<option value="${h}" ${h === v ? "selected" : ""}>${String(h).padStart(2, "0")}:00</option>`).join("");
     if (!(st.tasks.siege || st.tasks.steal)) badge("#siegeBadge", "Tắt", "");
     else if (x?.hurtUntil) badge("#siegeBadge", `Trọng thương → ${hm(x.hurtUntil)}`, "bad");
-    else badge("#siegeBadge", sg.active ? `● Canh ${always ? "24/7" : `${st.siegeFrom}–${st.siegeTo}h`}` : "Ngoài giờ", sg.active ? "ok" : "warn");
+    else badge("#siegeBadge", sg.active ? "● Đang canh" : "Ngoài giờ canh", sg.active ? "ok" : "warn");
     $("#siegeStats").innerHTML = x ? [
       mini("⚡ Linh lực", `${x.qiLeft ?? "–"}/${x.mp ?? "–"}`),
       mini("📜 Phù", `${x.phu}${st.siegeTalisman ? "" : " (tắt)"}`),
@@ -454,7 +496,7 @@
     once("#siegeSw", JSON.stringify([st.tasks.siege, st.tasks.steal, st.siegeFrom, st.siegeTo]),
       sw("Tự động PHÁ trận", 'data-xtask="siege"', st.tasks.siege) +
       sw("Tự động TRỘM ở động phủ đang mở", 'data-xtask="steal"', st.tasks.steal) +
-      row("Giờ phá &amp; trộm", `<select data-swin="1"><option value="always" ${always ? "selected" : ""}>Luôn luôn (24/7)</option><option value="hours" ${always ? "" : "selected"}>Theo khung giờ</option></select>`) +
+      row("⏰ Canh lúc nào", `<select data-swin="1"><option value="always" ${always ? "selected" : ""}>Cả ngày (24/7)</option><option value="hours" ${always ? "" : "selected"}>Chỉ trong khung giờ</option></select>`) +
       (always ? "" :
         row("Từ", `<select data-siege="siegeFrom">${hourOpt(0, 23, st.siegeFrom)}</select>`) +
         row("Tới", `<select data-siege="siegeTo">${hourOpt(1, 24, st.siegeTo).replace(">24:00<", ">24:00 (nửa đêm)<")}</select>`)));
@@ -486,11 +528,18 @@
       row("Giờ đánh tối CN", `<select data-arena="1">${[[1410, "23:30"], [1420, "23:40 (nên dùng)"], [1425, "23:45"]].map(([v, l]) => `<option value="${v}" ${v === st.arenaAt ? "selected" : ""}>${l}</option>`).join("")}</select>`) +
       row("Để dành chốt hạ 23:55", `<select data-reserve="1">${[[0, "Không"], [1, "1 lượt (nên dùng)"], [2, "2 lượt"]].map(([v, l]) => `<option value="${v}" ${v === st.arenaReserve ? "selected" : ""}>${l}</option>`).join("")}</select>`));
 
+    const bNow = [s.boss, s.sboss].find((bb) => bb?.phase === "live");
+    badge("#fightMenuBadge", bNow ? "⚔ Đang đánh" : ar?.rank ? `Hạng ${ar.rank}` : "", bNow ? "bad" : "info");
+    $("#fightMenu").textContent = bNow ? "Bot đang đánh boss" : `Boss 20:30 · Boss tông 21:00 · Luận kiếm CN ${hh(st.arenaAt)}`;
+
     // ---- Rèn ----
     const fq = st.forgeQueue || [], gl = ch.gear || [], fs = s.forge || {};
     if (!st.tasks.forge) badge("#forgeBadge", "Tắt", "");
     else if (x?.smith) badge("#forgeBadge", x.smith.readyAt <= now ? "✓ Xong" : `Đang rèn · ${rel(x.smith.readyAt, now)}`, x.smith.readyAt <= now ? "ok" : "info");
     else badge("#forgeBadge", fs.wait ? "Chờ" : "Nghỉ", "warn");
+    const fb = $("#forgeBadge");
+    badge("#forgeMenuBadge", fb.textContent, fb.className.replace("pill", "").trim());
+    $("#forgeMenu").textContent = x?.smith ? `Đang rèn ${x.smith.name} · xong ${hm(x.smith.readyAt, now)}` : fs.next ? `Món kế: ${fs.next}` : "Khí lô đang nghỉ";
     $("#forgeStats").innerHTML = [
       line("Đang rèn", x?.smith ? `<b>${esc(x.smith.name)}</b> · ${x.smith.readyAt <= now ? "✓ xong" : `xong ${hm(x.smith.readyAt)}`}` : "–"),
       line("Món kế", fs.wait ? esc(fs.wait) : fs.next ? esc(fs.next) : "–"),
@@ -545,7 +594,7 @@
     }
   }
 
-  const syncTiles = () => { for (const l of $$(".tile")) l.classList.toggle("on", l.querySelector("input").checked); };
+  const syncTiles = () => { for (const l of $$("label.tile")) l.classList.toggle("on", l.querySelector("input").checked); };
   async function refresh() {
     try { S = await (await fetch("/status")).json(); render(); syncTiles(); } catch (e) { console.error(e); }
   }
@@ -579,6 +628,7 @@
   };
   document.addEventListener("change", (e) => {
     const t = e.target, d = t.dataset;
+    if (d.xtask) for (const i of $$(`input[data-xtask="${d.xtask}"]`)) i.checked = t.checked;
     syncTiles();
     if (t.id === "xianOn") return save({ xianEnabled: t.checked });
     if (t.id === "lowerOn") return save({ lower: { enabled: t.checked } });
@@ -608,6 +658,7 @@
   refresh();
   setInterval(() => { if (!saving) refresh(); }, 5000);
   setInterval(loadLogs, 5000);
+  setInterval(loadRecent, 10000);
 </script>
 </body>
 </html>

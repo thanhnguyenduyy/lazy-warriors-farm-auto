@@ -121,11 +121,11 @@ function log(message) {
 const LOG_CATS = ["LÀM", "LỖI", "BOSS", "TRỘM", "PHÁ TRẬN", "SĂN", "HẠ GIỚI"];
 const isStatusLine = (m) => /^\[TRẠNG THÁI\]|^\[HẠ GIỚI\] cấp /.test(m); // dòng tóm tắt lặp mỗi lượt
 /** Nhật ký HÔM NAY (giờ VN), mới nhất trước */
-function logsFor({ f, all }) {
+function logsFor({ f, all, n }) {
   const pick = dayVN(Date.now());
   let lines = logs.filter((l) => dayVN(l.t) === pick);
   const isXian = (m) => !m.includes("[HẠ GIỚI]");
-  const match = (m, c) => (c === "TIÊN GIỚI" ? isXian(m) : m.includes(c));
+  const match = (m, c) => c.split("|").some((k) => (k === "TIÊN GIỚI" ? isXian(m) : m.includes(k))); // "A|B" = dòng có A hoặc B
   const counts = Object.fromEntries(["TIÊN GIỚI", ...LOG_CATS].map((c) => [c, lines.filter((l) => !isStatusLine(l.m) && match(l.m, c)).length]));
   const statusLines = lines.filter((l) => isStatusLine(l.m)).length;
   if (!all) lines = lines.filter((l) => !isStatusLine(l.m));
@@ -135,7 +135,7 @@ function logsFor({ f, all }) {
     counts,
     statusLines,
     total: lines.length,
-    lines: lines.slice(-2000).reverse().map((l) => [l.t, l.m]),
+    lines: lines.slice(-(n > 0 ? Math.min(n, 2000) : 2000)).reverse().map((l) => [l.t, l.m]),
   };
 }
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -1271,7 +1271,7 @@ async function startPanel() {
         }
         if (req.method === "GET" && url.pathname === "/logs") {
           const q = url.searchParams;
-          return send(res, 200, logsFor({ f: q.get("f") || "", all: q.get("all") === "1" }));
+          return send(res, 200, logsFor({ f: q.get("f") || "", all: q.get("all") === "1", n: Number(q.get("n")) || 0 }));
         }
         if (req.method === "POST" && url.pathname === "/settings") {
           const body = await readJson(req);
