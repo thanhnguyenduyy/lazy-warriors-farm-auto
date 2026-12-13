@@ -16,7 +16,7 @@
   html, body { height:100%; }
   body { margin:0; font:14px/1.35 system-ui,-apple-system,"Segoe UI",sans-serif; color:var(--text); overflow:hidden;
     background:radial-gradient(900px 380px at 50% -160px,#2a2450 0%,transparent 70%),var(--bg); }
-  .app { height:100dvh; display:flex; flex-direction:column; max-width:560px; margin:0 auto; }
+  .app { height:100vh; height:100dvh; display:flex; flex-direction:column; max-width:560px; margin:0 auto; }
 
   /* đầu trang */
   header { display:flex; align-items:center; gap:6px; padding:calc(6px + env(safe-area-inset-top)) 12px 6px; flex:none; }
@@ -76,9 +76,9 @@
   .tile i { font-style:normal; font-size:16px; filter:grayscale(1) opacity(.6); flex:none; }
   .tile b { font-size:12.5px; font-weight:600; color:var(--muted); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
   .tile::after { content:""; position:absolute; top:6px; right:6px; width:7px; height:7px; border-radius:50%; background:#3a3d50; }
-  .tile:has(input:checked) { background:#172a24; border-color:#2b6b4f; }
-  .tile:has(input:checked) i { filter:none; } .tile:has(input:checked) b { color:var(--text); }
-  .tile:has(input:checked)::after { background:var(--ok); box-shadow:0 0 6px var(--ok); }
+  .tile.on { background:#172a24; border-color:#2b6b4f; }
+  .tile.on i { filter:none; } .tile.on b { color:var(--text); }
+  .tile.on::after { background:var(--ok); box-shadow:0 0 6px var(--ok); }
   .tiles.small .tile { padding:7px 7px; } .tiles.small .tile b { font-size:12px; }
 
   /* lịch sắp tới */
@@ -107,7 +107,7 @@
   input[type=checkbox].t { width:42px; height:25px; appearance:none; -webkit-appearance:none; background:#33364a; border-radius:99px; position:relative; cursor:pointer; flex:none; margin:0; transition:background .15s; }
   input[type=checkbox].t::after { content:""; position:absolute; top:3px; left:3px; width:19px; height:19px; border-radius:50%; background:#fff; transition:.15s; }
   input[type=checkbox].t:checked { background:var(--ok); } input[type=checkbox].t:checked::after { left:20px; }
-  select { font:inherit; font-size:13.5px; padding:6px 8px; border-radius:9px; background:#12131b; color:var(--text); border:1px solid var(--line); max-width:62%; }
+  select { font:inherit; font-size:16px; padding:6px 8px; border-radius:9px; background:#12131b; color:var(--text); border:1px solid var(--line); max-width:62%; }
   .fq { display:flex; align-items:center; gap:8px; padding:3px 0; border-bottom:1px solid #ffffff0a; font-size:13.5px; }
   .fq:last-child { border-bottom:0; }
   .fq .n { width:20px; color:#c4b8ff; font-weight:800; text-align:right; flex:none; }
@@ -123,7 +123,7 @@
   /* bảng trượt */
   #shade { position:fixed; inset:0; background:#0009; opacity:0; pointer-events:none; transition:opacity .2s; z-index:8; }
   #shade.on { opacity:1; pointer-events:auto; }
-  .sheet { position:fixed; left:0; right:0; bottom:0; max-width:560px; margin:0 auto; max-height:88dvh; display:flex; flex-direction:column; background:#171923; border:1px solid var(--line); border-bottom:0; border-radius:18px 18px 0 0; transform:translateY(105%); transition:transform .22s ease; z-index:9; }
+  .sheet { position:fixed; left:0; right:0; bottom:0; max-width:560px; margin:0 auto; max-height:88vh; max-height:88dvh; display:flex; flex-direction:column; background:#171923; border:1px solid var(--line); border-bottom:0; border-radius:18px 18px 0 0; transform:translateY(105%); transition:transform .22s ease; z-index:9; }
   .sheet.open { transform:none; }
   .sheet .sh-head { display:flex; align-items:center; gap:8px; padding:12px 14px 8px; border-bottom:1px solid var(--line); }
   .sheet .sh-head b { flex:1; font-size:15.5px; }
@@ -545,10 +545,16 @@
     }
   }
 
+  const syncTiles = () => { for (const l of $$(".tile")) l.classList.toggle("on", l.querySelector("input").checked); };
   async function refresh() {
-    try { S = await (await fetch("/status")).json(); render(); } catch (e) { console.error(e); }
+    try { S = await (await fetch("/status")).json(); render(); syncTiles(); } catch (e) { console.error(e); }
   }
-  async function save(body) { await post("/settings", body); built = {}; await refresh(); toast("✓ Đã lưu"); }
+  let saving = 0; // đang lưu thì bỏ qua lượt tự cập nhật (tránh công tắc nhảy về trạng thái cũ)
+  async function save(body) {
+    saving++;
+    try { await post("/settings", body); } finally { saving--; }
+    built = {}; await refresh(); toast("✓ Đã lưu");
+  }
 
   $("#pause").onclick = () => save({ paused: !S.settings.paused });
   $("#dry").onclick = () => {
@@ -573,6 +579,7 @@
   };
   document.addEventListener("change", (e) => {
     const t = e.target, d = t.dataset;
+    syncTiles();
     if (t.id === "xianOn") return save({ xianEnabled: t.checked });
     if (t.id === "lowerOn") return save({ lower: { enabled: t.checked } });
     if (d.always) return save(t.checked ? { siegeFrom: 0, siegeTo: 24 } : { siegeFrom: 5, siegeTo: 24 });
@@ -599,7 +606,7 @@
   });
 
   refresh();
-  setInterval(refresh, 5000);
+  setInterval(() => { if (!saving) refresh(); }, 5000);
   setInterval(loadLogs, 5000);
 </script>
 </body>
