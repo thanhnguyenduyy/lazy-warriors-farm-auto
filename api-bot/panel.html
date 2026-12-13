@@ -4,275 +4,309 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#0e0f15">
+<meta name="apple-mobile-web-app-capable" content="yes">
 <title>Gemini</title>
 <style>
   :root {
-    --bg:#0e0f15; --card:#171923; --card2:#1f2230; --line:#2a2d3c; --text:#ecebf3; --muted:#8e91a8;
+    --bg:#0e0f15; --card:#181a24; --card2:#1e2130; --line:#2a2d3c; --text:#ecebf3; --muted:#8e91a8;
     --ok:#3fb27f; --acc:#8b7cff; --acc2:#5b8cff; --gold:#f2c46d; --red:#ff7b7b; --sky:#6cc6ff;
+    --nav:62px;
   }
   * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
-  body { margin:0; font:15px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif; background:radial-gradient(1200px 500px at 50% -200px,#2a2450 0%,transparent 70%),var(--bg); background-attachment:fixed; color:var(--text); min-height:100vh; }
-  header { position:sticky; top:0; z-index:5; background:#0e0f15e8; backdrop-filter:blur(12px); -webkit-backdrop-filter:blur(12px); border-bottom:1px solid var(--line); padding:calc(10px + env(safe-area-inset-top)) 12px 8px; }
-  .hwrap { max-width:680px; margin:0 auto; }
-  .top { display:flex; align-items:center; gap:8px; }
-  .top h1 { font-size:18px; margin:0; flex:1; letter-spacing:.2px; }
-  .top h1 span { background:linear-gradient(90deg,#c4b8ff,#8fb4ff); -webkit-background-clip:text; background-clip:text; color:transparent; }
-  .pill { font-size:11.5px; font-weight:600; padding:3px 9px; border-radius:99px; background:var(--line); color:var(--muted); white-space:nowrap; }
+  html, body { height:100%; }
+  body { margin:0; font:14px/1.35 system-ui,-apple-system,"Segoe UI",sans-serif; color:var(--text); overflow:hidden;
+    background:radial-gradient(900px 380px at 50% -160px,#2a2450 0%,transparent 70%),var(--bg); }
+  .app { height:100dvh; display:flex; flex-direction:column; max-width:560px; margin:0 auto; }
+
+  /* đầu trang */
+  header { display:flex; align-items:center; gap:6px; padding:calc(6px + env(safe-area-inset-top)) 12px 6px; flex:none; }
+  header h1 { font-size:17px; margin:0; flex:1; white-space:nowrap; }
+  header h1 span { background:linear-gradient(90deg,#c4b8ff,#8fb4ff); -webkit-background-clip:text; background-clip:text; color:transparent; }
+  .pill { font-size:11px; font-weight:700; padding:3px 8px; border-radius:99px; background:var(--line); color:var(--muted); white-space:nowrap; }
   .ok { background:#173d2c; color:#8ff0bf; } .warn { background:#433514; color:#ffd27a; } .bad { background:#47201f; color:#ff9b9b; } .info { background:#232a4a; color:#aab8ff; }
-  .bar { display:flex; gap:6px; margin-top:8px; }
-  .bar button { flex:1; padding:8px 10px; }
-  nav { display:flex; gap:4px; margin-top:8px; background:#171923; border:1px solid var(--line); border-radius:12px; padding:3px; }
-  nav button { flex:1; background:none; border:0; border-radius:9px; padding:7px 2px; color:var(--muted); font-size:13px; font-weight:600; white-space:nowrap; }
-  nav button.on { color:#fff; background:linear-gradient(135deg,var(--acc),var(--acc2)); box-shadow:0 2px 10px #6b5cff55; }
-  main { max-width:680px; margin:0 auto; padding:12px 12px calc(24px + env(safe-area-inset-bottom)); }
-  section { display:none; gap:12px; } section.on { display:grid; }
-  .subnav { display:flex; gap:6px; overflow-x:auto; scrollbar-width:none; margin-top:8px; }
-  .subnav.off { display:none; }
-  .subnav::-webkit-scrollbar { display:none; }
-  .subnav button { padding:6px 12px; font-size:13px; border-radius:99px; white-space:nowrap; background:var(--card); color:var(--muted); }
-  .subnav button.on { background:#2a2550; border-color:var(--acc); color:#fff; }
-  [data-sub].hide { display:none; }
-  .card { background:linear-gradient(180deg,var(--card2),var(--card)); border:1px solid var(--line); border-radius:16px; padding:12px 14px; box-shadow:0 4px 18px #0005; }
-  .ch { display:flex; align-items:center; gap:9px; margin-bottom:10px; }
-  .ch .ic { width:30px; height:30px; border-radius:9px; display:grid; place-items:center; font-size:16px; background:#2a2d40; flex:none; }
-  .ch h2 { margin:0; font-size:15.5px; font-weight:700; flex:1; }
-  .ch .pill { margin-left:auto; }
-  .ic.violet { background:#2e2656; } .ic.red { background:#4a1f26; } .ic.gold { background:#46381a; } .ic.green { background:#173d2c; } .ic.blue { background:#1b2c4f; }
-  .grid { display:grid; grid-template-columns:1fr 1fr; gap:8px; }
-  .stat { background:#12131b; border:1px solid #23263300; border-radius:11px; padding:8px 10px; min-width:0; }
-  .stat.wide { grid-column:1 / -1; }
-  .stat small { color:var(--muted); display:block; font-size:11.5px; margin-bottom:1px; }
-  .stat b { font-size:14px; font-weight:600; overflow-wrap:anywhere; }
-  .stat b small { display:inline; }
-  .stat.good b { color:#8ff0bf; } .stat.hot b { color:var(--gold); } .stat.alert b { color:var(--red); }
-  .prog { height:7px; border-radius:99px; background:#262938; overflow:hidden; margin-top:6px; }
-  .prog i { display:block; height:100%; border-radius:99px; background:linear-gradient(90deg,var(--acc),var(--sky)); }
-  .prog.red i { background:linear-gradient(90deg,#ff5f6d,#ffc371); }
-  .hero { display:flex; align-items:flex-end; justify-content:space-between; gap:8px; margin-top:10px; }
-  .hero .big { font-size:24px; font-weight:800; letter-spacing:.3px; }
-  .hero .big small { font-size:13px; color:var(--muted); font-weight:500; }
-  .hero .pct { font-size:13px; color:#c4b8ff; font-weight:700; }
-  .ev { display:flex; align-items:center; gap:10px; padding:8px 0; border-bottom:1px solid #ffffff0d; }
-  .ev:last-child { border-bottom:0; }
-  .ev .ic { width:32px; height:32px; border-radius:10px; display:grid; place-items:center; background:#232636; flex:none; }
-  .ev .what { flex:1; min-width:0; }
-  .ev .what b { display:block; font-size:14px; }
-  .ev .what small { color:var(--muted); font-size:12px; display:block; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
-  .ev .when { text-align:right; flex:none; }
-  .ev .when b { display:block; font-size:14px; font-variant-numeric:tabular-nums; }
-  .ev .when small { color:var(--muted); font-size:11.5px; }
-  .ev.done .ic { background:#173d2c; } .ev.done .when b { color:#8ff0bf; }
-  .ev.live .ic { background:#4a1f26; } .ev.live .when b { color:var(--red); }
-  .ev.soon .when b { color:var(--gold); }
-  button { font:inherit; padding:9px 12px; border-radius:11px; border:1px solid var(--line); background:#242737; color:var(--text); cursor:pointer; transition:transform .08s, filter .15s; }
-  button:active { transform:scale(.97); }
+  .ibtn { width:34px; height:34px; padding:0; border-radius:11px; font-size:16px; flex:none; display:grid; place-items:center; }
+
+  /* trang */
+  main { flex:1; min-height:0; overflow-y:auto; padding:0 12px 10px; }
+  .page { display:none; flex-direction:column; gap:7px; } .page.on { display:flex; }
+  .card { background:linear-gradient(180deg,var(--card2),var(--card)); border:1px solid var(--line); border-radius:14px; padding:8px 11px; }
+  .ch { display:flex; align-items:center; gap:8px; margin-bottom:4px; }
+  .ch h2 { margin:0; font-size:14.5px; font-weight:700; flex:1; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .ch .gear { width:28px; height:28px; padding:0; border-radius:9px; font-size:14px; flex:none; }
+
+  /* thanh dưới */
+  nav { flex:none; display:flex; border-top:1px solid var(--line); background:#12131bf0; backdrop-filter:blur(12px); -webkit-backdrop-filter:blur(12px); padding:4px 4px env(safe-area-inset-bottom); }
+  nav button { flex:1; background:none; border:0; padding:5px 0 5px; color:var(--muted); display:flex; flex-direction:column; align-items:center; gap:2px; font-size:11px; font-weight:600; border-radius:12px; }
+  nav button i { font-style:normal; font-size:20px; line-height:1.15; filter:grayscale(.7) opacity(.75); }
+  nav button.on { color:#fff; } nav button.on i { filter:none; transform:translateY(-1px); }
+  nav button.on::after { content:""; width:18px; height:3px; border-radius:3px; background:linear-gradient(90deg,var(--acc),var(--acc2)); margin-top:1px; }
+
+  /* thành phần */
+  button { font:inherit; padding:8px 10px; border-radius:11px; border:1px solid var(--line); background:#242737; color:var(--text); cursor:pointer; transition:transform .08s; }
+  button:active { transform:scale(.96); }
   button.primary { background:linear-gradient(135deg,var(--acc),var(--acc2)); border-color:transparent; color:#fff; font-weight:600; }
   button.danger { background:#3a1d22; border-color:#5a2a31; color:#ffb3b3; }
   button:disabled { opacity:.5; }
-  .sw { display:flex; align-items:center; justify-content:space-between; gap:10px; padding:9px 0; border-bottom:1px solid #ffffff0d; }
-  .sw:last-child { border-bottom:0; }
-  .sw.main { font-weight:700; font-size:16px; padding:0; border:0; }
-  input[type=checkbox] { width:44px; height:26px; appearance:none; -webkit-appearance:none; background:#33364a; border-radius:99px; position:relative; cursor:pointer; flex:none; margin:0; transition:background .15s; }
-  input[type=checkbox]::after { content:""; position:absolute; top:3px; left:3px; width:20px; height:20px; border-radius:50%; background:#fff; transition:.15s; box-shadow:0 1px 3px #0006; }
-  input[type=checkbox]:checked { background:var(--ok); }
-  input[type=checkbox]:checked::after { left:21px; }
-  details { border-top:1px solid #ffffff0d; margin-top:10px; padding-top:8px; }
-  .card > details:first-child { border:0; margin:0; padding:0; }
-  details > summary { cursor:pointer; color:#c9cad8; font-weight:600; list-style:none; padding:3px 0; display:flex; align-items:center; gap:6px; }
-  details > summary::-webkit-details-marker { display:none; }
-  details > summary::after { content:"›"; margin-left:auto; color:var(--muted); font-size:18px; transition:transform .15s; }
-  details[open] > summary::after { transform:rotate(90deg); }
-  .row { display:flex; align-items:center; justify-content:space-between; gap:8px; padding:7px 0; border-bottom:1px solid #ffffff0a; }
+  .btns { display:grid; grid-template-columns:1fr 1fr; gap:7px; margin-top:8px; }
+  .btns.three { grid-template-columns:1fr 1fr 1fr; } .btns.three button { padding:8px 2px; font-size:13px; }
+  .prog { height:6px; border-radius:99px; background:#262938; overflow:hidden; margin-top:5px; }
+  .prog i { display:block; height:100%; border-radius:99px; background:linear-gradient(90deg,var(--acc),var(--sky)); }
+  .prog.red i { background:linear-gradient(90deg,#ff5f6d,#ffc371); }
+  .mini { display:grid; grid-template-columns:repeat(4,1fr); gap:6px; }
+  .mini.three { grid-template-columns:repeat(3,1fr); }
+  .mini div { background:#12131b; border-radius:10px; padding:6px 7px; min-width:0; }
+  .mini small { display:block; color:var(--muted); font-size:10.5px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .mini b { display:block; font-size:13.5px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .mini b.hot { color:var(--gold); } .mini b.alert { color:var(--red); } .mini b.good { color:#8ff0bf; }
+  .line { display:flex; justify-content:space-between; gap:8px; font-size:13px; color:#cfd0dc; padding:2px 0; }
+  .line span:first-child { color:var(--muted); white-space:nowrap; }
+  .line span:last-child { text-align:right; overflow:hidden; text-overflow:ellipsis; }
+
+  /* tu vi */
+  .hero { display:flex; align-items:baseline; gap:6px; }
+  .hero .lbl { color:var(--muted); font-size:12px; }
+  .hero .big { font-size:19px; font-weight:800; }
+  .hero .sub { color:var(--muted); font-size:12px; flex:1; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .hero .pct { font-size:13px; color:#c4b8ff; font-weight:800; }
+
+  /* công tắc dạng ô */
+  .tiles { display:grid; grid-template-columns:repeat(3,1fr); gap:6px; }
+  .tile { position:relative; display:flex; align-items:center; gap:6px; padding:7px 8px; border-radius:11px; background:#12131b; border:1px solid var(--line); cursor:pointer; min-width:0; }
+  .tile input { position:absolute; opacity:0; pointer-events:none; }
+  .tile i { font-style:normal; font-size:16px; filter:grayscale(1) opacity(.6); flex:none; }
+  .tile b { font-size:12.5px; font-weight:600; color:var(--muted); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .tile::after { content:""; position:absolute; top:6px; right:6px; width:7px; height:7px; border-radius:50%; background:#3a3d50; }
+  .tile:has(input:checked) { background:#172a24; border-color:#2b6b4f; }
+  .tile:has(input:checked) i { filter:none; } .tile:has(input:checked) b { color:var(--text); }
+  .tile:has(input:checked)::after { background:var(--ok); box-shadow:0 0 6px var(--ok); }
+  .tiles.small .tile { padding:7px 7px; } .tiles.small .tile b { font-size:12px; }
+
+  /* lịch sắp tới */
+  .ev { display:flex; align-items:center; gap:9px; padding:3px 0; border-bottom:1px solid #ffffff0b; }
+  .ev:last-child { border-bottom:0; }
+  .ev > i { font-style:normal; width:24px; height:24px; border-radius:7px !important; border-radius:9px; display:grid; place-items:center; background:#232636; flex:none; font-size:14px; }
+  .ev .what { flex:1; min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .ev .what b { font-size:13.5px; } .ev .what small { color:var(--muted); font-size:12px; margin-left:4px; }
+  .ev .when { flex:none; text-align:right; font-variant-numeric:tabular-nums; }
+  .ev .when b { font-size:13.5px; } .ev .when small { color:var(--muted); font-size:11.5px; margin-left:5px; }
+  .ev.done > i { background:#173d2c; } .ev.done .when b { color:#8ff0bf; }
+  .ev.live > i { background:#4a1f26; } .ev.live .when b { color:var(--red); }
+  .ev.soon .when b { color:var(--gold); }
+
+  /* boss */
+  .boss { padding:2px 0 6px; } .boss + .boss { border-top:1px solid #ffffff0b; padding-top:7px; }
+  .boss .top { display:flex; align-items:center; gap:6px; font-size:13.5px; }
+  .boss .top b { flex:1; } .boss .meta { color:var(--muted); font-size:12px; margin-top:3px; display:flex; justify-content:space-between; gap:6px; }
+
+  /* danh sách gọn */
+  .list { max-height:132px; overflow:auto; }
+  .row { display:flex; align-items:center; justify-content:space-between; gap:8px; padding:6px 0; border-bottom:1px solid #ffffff0a; }
   .row:last-child { border-bottom:0; }
-  select { font:inherit; font-size:14px; padding:7px 9px; border-radius:10px; background:#12131b; color:var(--text); border:1px solid var(--line); max-width:62%; }
-  .btns { display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-top:10px; }
-  .btns.three { grid-template-columns:1fr 1fr 1fr; }
-  .btns.three button { padding:9px 4px; font-size:13.5px; }
-  .chips { display:flex; gap:6px; flex-wrap:wrap; margin-bottom:8px; }
-  .chips button { padding:5px 10px; font-size:13px; border-radius:99px; } .chips button.on { background:#2a2550; border-color:var(--acc); }
-  #logs { font:12px/1.5 ui-monospace,Menlo,monospace; max-height:70vh; overflow:auto; background:#0a0b10; border-radius:10px; padding:6px 8px; }
+  .sw { display:flex; align-items:center; justify-content:space-between; gap:10px; padding:6px 0; border-bottom:1px solid #ffffff0b; }
+  .sw:last-child { border-bottom:0; }
+  input[type=checkbox].t { width:42px; height:25px; appearance:none; -webkit-appearance:none; background:#33364a; border-radius:99px; position:relative; cursor:pointer; flex:none; margin:0; transition:background .15s; }
+  input[type=checkbox].t::after { content:""; position:absolute; top:3px; left:3px; width:19px; height:19px; border-radius:50%; background:#fff; transition:.15s; }
+  input[type=checkbox].t:checked { background:var(--ok); } input[type=checkbox].t:checked::after { left:20px; }
+  select { font:inherit; font-size:13.5px; padding:6px 8px; border-radius:9px; background:#12131b; color:var(--text); border:1px solid var(--line); max-width:62%; }
+  .fq { display:flex; align-items:center; gap:8px; padding:3px 0; border-bottom:1px solid #ffffff0a; font-size:13.5px; }
+  .fq:last-child { border-bottom:0; }
+  .fq .n { width:20px; color:#c4b8ff; font-weight:800; text-align:right; flex:none; }
+  .fq .nm { flex:1; min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .fq .nm small { color:var(--muted); }
+  .fq button { padding:1px 9px; font-size:13px; }
+  .fq.off { opacity:.55; }
+  .menu { display:grid; grid-template-columns:1fr 1fr; gap:8px; }
+  .menu button { padding:14px 10px; text-align:left; display:flex; flex-direction:column; gap:3px; background:linear-gradient(180deg,var(--card2),var(--card)); border-radius:14px; }
+  .menu button i { font-style:normal; font-size:22px; } .menu button b { font-size:14px; } .menu button small { color:var(--muted); font-size:11.5px; }
+  .muted { color:var(--muted); font-size:12.5px; margin:6px 0 0; line-height:1.45; }
+
+  /* bảng trượt */
+  #shade { position:fixed; inset:0; background:#0009; opacity:0; pointer-events:none; transition:opacity .2s; z-index:8; }
+  #shade.on { opacity:1; pointer-events:auto; }
+  .sheet { position:fixed; left:0; right:0; bottom:0; max-width:560px; margin:0 auto; max-height:88dvh; display:flex; flex-direction:column; background:#171923; border:1px solid var(--line); border-bottom:0; border-radius:18px 18px 0 0; transform:translateY(105%); transition:transform .22s ease; z-index:9; }
+  .sheet.open { transform:none; }
+  .sheet .sh-head { display:flex; align-items:center; gap:8px; padding:12px 14px 8px; border-bottom:1px solid var(--line); }
+  .sheet .sh-head b { flex:1; font-size:15.5px; }
+  .sheet .sh-body { overflow:auto; padding:6px 14px calc(14px + env(safe-area-inset-bottom)); }
+  .chips { display:flex; gap:6px; flex-wrap:wrap; margin:6px 0; }
+  .chips button { padding:4px 10px; font-size:12.5px; border-radius:99px; } .chips button.on { background:#2a2550; border-color:var(--acc); }
+  #logs { font:12px/1.5 ui-monospace,Menlo,monospace; }
   #logs .ll { padding:3px 0; border-bottom:1px solid #1c1e27; white-space:pre-wrap; word-break:break-word; }
   #logs .lt { color:#7d8596; margin-right:6px; }
   #logs .ll.err { color:#ff8a8a; } #logs .ll.ok { color:#9be7a6; } #logs .ll.boss { color:#c9a7ff; } #logs .ll.loot { color:#ffc874; }
   #logs .day { color:#7d8596; text-align:center; padding:4px 0; }
-  .guide h3 { margin:16px 0 4px; font-size:15px; } .guide h3:first-child { margin-top:0; }
+  .guide h3 { margin:14px 0 4px; font-size:14.5px; }
   .guide li { color:#cfd0dc; margin:4px 0; } .guide ul { padding-left:18px; margin:4px 0; }
-  .muted { color:var(--muted); font-size:12.5px; margin:8px 0 0; line-height:1.5; }
-  .hint { color:var(--muted); font-size:12.5px; line-height:1.5; margin:10px 0 0; padding:8px 10px; background:#12131b; border-radius:10px; border-left:3px solid #3b3566; }
-  #toast { position:fixed; left:50%; bottom:calc(20px + env(safe-area-inset-bottom)); transform:translateX(-50%); background:#1f2230f2; border:1px solid var(--line); padding:10px 16px; border-radius:12px; display:none; max-width:90vw; box-shadow:0 8px 30px #000a; z-index:9; }
+  #toast { position:fixed; left:50%; bottom:calc(var(--nav) + 14px + env(safe-area-inset-bottom)); transform:translateX(-50%); background:#1f2230f2; border:1px solid var(--line); padding:9px 15px; border-radius:12px; display:none; max-width:90vw; box-shadow:0 8px 30px #000a; z-index:20; }
 </style>
 </head>
 <body>
+<div class="app">
 <header>
- <div class="hwrap">
-  <div class="top">
-    <h1>🌾 <span>Gemini</span></h1>
-    <span id="mode" class="pill">…</span>
-    <span id="state" class="pill">…</span>
-  </div>
-  <div class="bar">
-    <button id="pause">…</button>
-    <button class="primary" id="run">↻ Chạy ngay</button>
-  </div>
-  <nav>
-    <button data-tab="xian">☯ Tiên giới</button>
-    <button data-tab="lower">🌾 Hạ Giới</button>
-    <button data-tab="log">📜 Nhật ký</button>
-    <button data-tab="help">❓ Hướng dẫn</button>
-  </nav>
-  <div class="subnav" id="xsub">
-      <button data-s="home">🏠 Tổng quan</button>
-      <button data-s="fight">⚔ Chiến đấu</button>
-      <button data-s="forge">⚒ Khí lô</button>
-      <button data-s="set">⚙ Cài đặt</button>
-    </div>
- </div>
+  <h1>🌾 <span>Gemini</span></h1>
+  <span id="mode" class="pill">…</span>
+  <span id="state" class="pill">…</span>
+  <button class="ibtn" id="pause" title="Tạm dừng / chạy tiếp">⏸</button>
+  <button class="ibtn primary" id="run" title="Chạy 1 lượt ngay">↻</button>
 </header>
 
 <main>
-  <!-- TIÊN GIỚI -->
-  <section id="tab-xian">
-    <!-- Tổng quan -->
-    <div class="card" data-sub="home">
-      <label class="sw main">☯ Tự động Tiên giới <input type="checkbox" id="xianOn"></label>
-      <div id="xHero"></div>
+  <!-- TỔNG QUAN -->
+  <div class="page" id="p-home">
+    <div class="card" id="xHero"></div>
+    <div class="card">
+      <div class="tiles">
+        <label class="tile"><input type="checkbox" id="xianOn"><i>☯</i><b>Tiên giới</b></label>
+        <label class="tile"><input type="checkbox" id="lowerOn"><i>🌾</i><b>Hạ giới</b></label>
+        <label class="tile"><input type="checkbox" data-xtask="arena" id="tArena"><i>🗡</i><b>Luận kiếm</b></label>
+        <label class="tile"><input type="checkbox" data-xtask="siege" id="tSiege"><i>⚔</i><b>Phá trận</b></label>
+        <label class="tile"><input type="checkbox" data-xtask="steal" id="tSteal"><i>🤲</i><b>Trộm</b></label>
+        <label class="tile"><input type="checkbox" data-always="1" id="tAlways"><i>🕐</i><b>Canh 24/7</b></label>
+      </div>
     </div>
-    <div class="card" data-sub="home">
-      <div class="ch"><span class="ic violet">⏱</span><h2>Sắp tới</h2><small class="muted" style="margin:0" id="clock"></small></div>
+    <div class="card">
+      <div class="ch"><h2>⏱ Sắp tới</h2><small class="pill" id="clock"></small></div>
       <div id="timeline"></div>
     </div>
-    <div class="card" data-sub="home">
-      <div class="ch"><span class="ic blue">🎒</span><h2>Tài nguyên</h2></div>
-      <div class="grid" id="xStats"></div>
-    </div>
-    <div class="card" data-sub="home">
-      <details><summary>🖐 Bấm tay</summary>
-        <div class="btns">
-          <button data-act="collect">✨ Thu tu vi</button>
-          <button data-act="harvest">🌿 Thu Linh điền</button>
-          <button data-act="plant">🌱 Gieo hết</button>
-          <button data-act="take">🔥 Mở lò</button>
-          <button data-act="brew">⚗ Luyện đan</button>
-          <button data-act="trekTake">🎁 Nhận tầm bảo</button>
-          <button data-act="trek">🧭 Đi tầm bảo</button>
-          <button class="danger" data-act="break">⚡ Đột phá</button>
-        </div>
-      </details>
-    </div>
+    <div class="mini" id="xStats"></div>
+  </div>
 
-    <!-- Chiến đấu -->
-    <div class="card" data-sub="fight">
-      <div class="ch"><span class="ic red">🐉</span><h2>Boss Tiên giới 20:30</h2><span class="pill" id="bossBadge"></span></div>
-      <div class="grid" id="bossStats"></div>
-    </div>
-    <div class="card" data-sub="fight">
-      <div class="ch"><span class="ic red">🏯</span><h2>Boss tông 21:00</h2><span class="pill" id="sbossBadge"></span></div>
-      <div class="grid" id="sbossStats"></div>
-    </div>
-    <div class="card" data-sub="fight">
-      <div class="ch"><span class="ic gold">⚔</span><h2>Phá trận &amp; trộm</h2><span class="pill" id="siegeBadge"></span></div>
-      <div class="grid" id="siegeStats"></div>
+  <!-- ĐÁNH -->
+  <div class="page" id="p-fight">
+    <div class="card" id="bosses"></div>
+    <div class="card">
+      <div class="ch"><h2>⚔ Phá trận &amp; trộm</h2><span class="pill" id="siegeBadge"></span><button class="gear" data-open="sh-siege">⚙</button></div>
+      <div class="mini" id="siegeStats"></div>
       <div class="btns three">
         <button class="primary" data-act="siegeNow">⚔ Phá ngay</button>
         <button class="primary" data-act="stealNow">🤲 Trộm ngay</button>
-        <button class="primary" data-act="huntNow">🐺 Săn ngay</button>
+        <button data-act="huntNow">🐺 Săn ngay</button>
       </div>
-      <details open><summary>🌿 Lịch ruộng chín (thấy khi trận mở)</summary><div id="seenList"></div></details>
-      <details><summary>⚙ Cài đặt phá trận</summary><div id="siegeSw"></div><div id="siegeOpts"></div></details>
-      <p class="hint">Phá ngay: phá các trận đủ điều kiện rồi trộm luôn. Trộm ngay: trộm linh dược chín ở mọi động phủ đang mở trận. Săn ngay: đánh hết lượt săn yêu thú còn lại. Bấm lúc nào cũng được (trừ quanh giờ Boss).</p>
+      <div class="list" id="seenList" style="margin-top:6px"></div>
     </div>
-    <div class="card" data-sub="fight">
-      <div class="ch"><span class="ic violet">🗡</span><h2>Luận kiếm đài</h2><span class="pill" id="arenaBadge"></span></div>
-      <div class="grid" id="arenaStats"></div>
+    <div class="card">
+      <div class="ch"><h2>🗡 Luận kiếm đài</h2><span class="pill" id="arenaBadge"></span><button class="gear" data-open="sh-arena">⚙</button></div>
+      <div id="arenaStats"></div>
       <div class="btns">
-        <button data-act="arenaPlan">📊 Xem kế hoạch</button>
+        <button data-act="arenaPlan">📊 Kế hoạch</button>
         <button class="primary" data-act="arenaNow">🗡 Đánh ngay</button>
       </div>
-      <details><summary>⚙ Lịch đánh</summary><div id="arenaOpts"></div></details>
-      <p class="hint">Tối Chủ nhật bot tự đánh, để dành lượt tới 23:55 đánh chốt hạ (bị tụt hạng thì giành lại). Bot tính khả năng thắng từng người phía trên rồi chọn thứ tự đánh cho hạng cuối tuần cao nhất (thua không mất hạng). Thứ Hai tự nhận quà. "Đánh ngay" = đánh hết lượt hôm nay.</p>
     </div>
+  </div>
 
-    <!-- Khí lô -->
-    <div class="card" data-sub="forge">
-      <div class="ch"><span class="ic gold">⚒</span><h2>Khí lô — tự rèn</h2><span class="pill" id="forgeBadge"></span></div>
-      <div class="grid" id="forgeStats"></div>
-      <div id="forgeSw" style="margin-top:6px"></div>
-      <details open><summary>📋 Hàng đợi rèn (tích để rèn, ↑ đưa lên trước)</summary><div id="forgeList"></div></details>
-      <p class="hint">Bot rèn lần lượt từ trên xuống: món đã có thì bỏ qua, thiếu nguyên liệu thì rèn món kế. Có phôi thì Tôi luyện (−30% nguyên liệu, mất phôi dù thành hay bại). Xong tự mở lò và mặc / cầm món mới nếu tốt hơn. Không rèn trùng giờ boss / Luận kiếm tối CN nếu đang mặc phôi.</p>
+  <!-- RÈN -->
+  <div class="page" id="p-forge">
+    <div class="card">
+      <div class="ch"><h2>⚒ Khí lô</h2><span class="pill" id="forgeBadge"></span><button class="gear" data-open="sh-forgehelp">?</button></div>
+      <div id="forgeStats"></div>
+      <div id="forgeSw" style="margin-top:4px"></div>
     </div>
-
-    <!-- Cài đặt -->
-    <div class="card" data-sub="set">
-      <div class="ch"><span class="ic green">✅</span><h2>Việc tự làm</h2></div>
-      <div id="xTasks"></div>
+    <div class="card">
+      <div class="ch"><h2>📋 Hàng đợi rèn</h2><small class="muted" style="margin:0">tích để rèn · ↑ lên trước</small></div>
+      <div id="forgeList"></div>
     </div>
-    <div class="card" data-sub="set">
-      <div class="ch"><span class="ic blue">🎛</span><h2>Tùy chọn</h2></div>
-      <div id="xChoices"></div>
-    </div>
-  </section>
+  </div>
 
   <!-- HẠ GIỚI -->
-  <section id="tab-lower">
+  <div class="page" id="p-lower">
     <div class="card">
-      <label class="sw main">🌾 Tự động Hạ Giới <input type="checkbox" id="lowerOn"></label>
-      <div class="grid" id="lStats" style="margin-top:12px"></div>
+      <div class="ch"><h2>🌾 Hạ giới</h2><span class="pill" id="lowerBadge"></span></div>
+      <div class="mini three" id="lStats"></div>
     </div>
-    <div class="card"><div class="ch"><span class="ic green">✅</span><h2>Việc tự làm</h2></div><div id="lTasks"></div></div>
-    <div class="card"><details><summary>🌱 Cây · con · nơi đi</summary><div id="lChoices"></div></details></div>
-    <div class="card"><details><summary>🏭 Xưởng (món từng máy)</summary><div id="lMachines"></div></details></div>
-  </section>
-
-  <!-- NHẬT KÝ -->
-  <section id="tab-log">
     <div class="card">
-      <div class="chips" id="filters"></div>
-      <label class="sw">Hiện cả dòng trạng thái lặp lại <small class="muted" id="stCount"></small> <input type="checkbox" id="showStatus"></label>
-      <p class="muted" id="logInfo" style="margin:4px 0"></p>
-      <div id="logs"></div>
+      <div class="ch"><h2>✅ Việc tự làm</h2></div>
+      <div class="tiles small" id="lTasks"></div>
     </div>
-  </section>
-
-  <!-- HƯỚNG DẪN -->
-  <section id="tab-help">
-    <div class="card guide">
-      <h3>⚙ Bot chạy thế nào</h3>
-      <ul>
-        <li>Chạy trên máy chủ <b>24/7</b> — tắt máy tính, tắt điện thoại vẫn chạy.</li>
-        <li><b>Mỗi phút</b> kiểm tra 1 lượt: cái nào xong thì thu, chỗ nào trống thì làm tiếp.</li>
-        <li><b>Boss tông 21:00</b>: đánh như Boss Tiên giới (chọn vũ khí mạnh nhất theo hệ, ~1 giây/đòn) nhưng <b>không uống đan</b> (bot tắt "Tự uống" trước trận).</li>
-        <li><b>Boss 20:30</b>: ~1–2 phút trước giờ boss bot cầm thử từng vũ khí để đọc Công kích + Chí mạng thật; boss lộ hệ thì cầm cây mạnh nhất (tính cả khắc ×1,2 / bị khắc ×0,8) trước đòn đầu; hết trận cầm lại cây mạnh nhất (cho phá trận); đánh ~1 giây/đòn tới khi boss bị hạ / 21:00 (tạm ngưng việc khác). <b>Đừng bật AUTO trên trang game cùng lúc</b> — chung 1 hồi chiêu nên không thêm đòn nào. Bot bật "Tự uống" Hồi Xuân Đan (HP &lt; 50%) và luyện bù cho đủ số viên chọn ở Tùy chọn (lò ưu tiên luyện Hồi Xuân trước Tụ Khí khi thiếu).</li>
-        <li><b>Bí cảnh</b> (mặc định tắt): mỗi ngày vào hết lượt: lượt miễn phí trước, rồi các lượt thêm (mỗi lượt tốn 1 Truyền Tống Phù, hết phù thì dừng). Game tính trọn các tầng trong 1 lần bấm nên không đổi vũ khí giữa tầng được — bot cầm sẵn vũ khí hợp nhất cho các tầng phải qua (tính khắc/bị khắc từ tầng 1 tới tầng bị chặn lượt trước), vào xong cầm lại vũ khí cũ, ghi kết quả vào Nhật ký.</li>
-        <li><b>Phá trận</b> (2 công tắc, mặc định tắt; giờ chạy mặc định 05:00–24:00, chọn "Luôn luôn (24/7)" để canh cả đêm): nghe chat thế giới ~3 giây/lần (10 giây khi đang đánh boss) — ai bị phản phệ ở động phủ nào thì xem ngay và phá liền nếu đủ điều kiện (không chờ giờ chín, vì người khác đang đánh); quét cả bảng mỗi 30 giây. Trận độ bền ≤ 2 đòn thường thì phá; ≤ 2 đòn có phù thì đốt 1 Phá Trận Phù rồi phá (hết phù thì chỉ phá ≤ 2 đòn thường). Phá chủ yếu để lấy cống hiến (phá ngay); riêng động phủ đã biết giờ chín (xem Lịch ruộng chín) và chín trong 3 giờ tới thì giữ lại, phá trước giờ chín ~8 phút (trận mở 10 phút nên lúc chín trận vẫn mở; phá sớm để giành trước người khác) — vừa có cống hiến vừa trộm. Ruộng chín ngay sau lúc trận đóng thì hẹn phá lại đúng lúc trận đóng. Linh lực ít: không tiêu 2 linh lực cuối vào phá lấy cống hiến khi có động phủ sắp chín trong 1 giờ tới. Phá xong trộm các ô chín theo cặp (2 ô cùng lúc đúng giờ chín, cặp sau cách 1 giây); ô sắp chín trong 10 phút trận mở thì hẹn giờ trộm. Hết linh lực / trọng thương thì chỉ trộm. Mỗi đòn 10% bị phản phệ.</li>
-        <li><b>⚔ Phá ngay / 🤲 Trộm ngay</b>: làm liền, không cần giờ, kết quả xem Nhật ký (lọc "Phá/Trộm").</li>
-        <li><b>Săn yêu thú</b> (mặc định tắt): chỉ săn lúc <b>8:00 sáng</b> — đánh liền hết lượt trong ngày rồi nghỉ; chọn vũ khí mạnh nhất theo hệ yêu thú (đo chỉ số thật), săn xong cầm lại cây mạnh nhất; không uống đan, không bỏ chạy. Đổi giờ trong Tùy chọn.</li>
-        <li>Thiếu xu / nguyên liệu thì bỏ qua, không tự mua.</li>
-      </ul>
-
-      <h3>📱 Dùng hằng ngày</h3>
-      <ul>
-        <li>Thấy <span class="pill ok">LÀM THẬT</span> <span class="pill ok">Đang chạy</span> là ổn, không cần làm gì.</li>
-        <li><b>⏸ Tạm dừng</b> khi muốn tự chơi tay → xong bấm <b>▶ Chạy tiếp</b>.</li>
-        <li>Công tắc lớn đầu tab: bật/tắt cả Tiên giới hoặc Hạ Giới.</li>
-        <li><b>Việc tự làm</b>: bật/tắt từng việc. <b>Tùy chọn</b>: đổi cây, đan, nơi đi.</li>
-        <li><b>Tự động</b> = giữ loại đang trồng nhiều nhất (xưởng: món kho ít nhất).</li>
-      </ul>
-
-      <h3>📜 Đọc nhật ký</h3>
-      <ul>
-        <li><b>[LÀM]</b> đã làm · <b>[LỖI]</b> có vấn đề · <b>[DỰ ĐỊNH]</b> chỉ đọc, chưa làm thật.</li>
-      </ul>
-
-      <h3>⚠ Lưu ý</h3>
-      <ul>
-        <li>Đừng chạy Tampermonkey cùng lúc.</li>
-        <li>Máy chủ khởi động lại → cài đặt về mặc định.</li>
-        <li>Không làm: Hàng xóm, Trò chơi. Mặc định tắt: ấp thần thú, xưởng Trang sức/Rèn/Mộc/Đền rồng/Đan phòng.</li>
-        <li>Chế độ thử: <button id="dry" style="padding:4px 10px;font-size:13px">…</button></li>
-      </ul>
+    <div class="btns">
+      <button data-open="sh-lchoices">🌱 Cây · con · nơi đi</button>
+      <button data-open="sh-lmachines">🏭 Xưởng</button>
     </div>
-  </section>
+  </div>
+
+  <!-- THÊM -->
+  <div class="page" id="p-more">
+    <div class="menu">
+      <button data-open="sh-log"><i>📜</i><b>Nhật ký</b><small>Bot đã làm gì</small></button>
+      <button data-open="sh-manual"><i>🖐</i><b>Bấm tay</b><small>Thu, luyện, đột phá…</small></button>
+      <button data-open="sh-xtasks"><i>✅</i><b>Việc tự làm</b><small>Bật/tắt từng việc Tiên giới</small></button>
+      <button data-open="sh-xchoices"><i>🎛</i><b>Tùy chọn</b><small>Cây, đan, tầm bảo, săn</small></button>
+      <button data-open="sh-help"><i>❓</i><b>Hướng dẫn</b><small>Bot chạy thế nào</small></button>
+      <button id="dry"><i>🧪</i><b>Chế độ</b><small id="dryTxt">…</small></button>
+    </div>
+  </div>
 </main>
+
+<nav>
+  <button data-tab="home"><i>🏠</i>Tổng quan</button>
+  <button data-tab="fight"><i>⚔️</i>Đánh</button>
+  <button data-tab="forge"><i>⚒️</i>Rèn</button>
+  <button data-tab="lower"><i>🌾</i>Hạ giới</button>
+  <button data-tab="more"><i>☰</i>Thêm</button>
+</nav>
+</div>
+
+<!-- BẢNG TRƯỢT -->
+<div id="shade"></div>
+<div class="sheet" id="sh-siege"><div class="sh-head"><b>⚙ Cài đặt phá trận</b><button data-close>✕</button></div><div class="sh-body">
+  <div id="siegeSw"></div><div id="siegeOpts"></div>
+  <p class="muted">Bot nghe chat thế giới và quét cả bảng theo chu kỳ chọn ở trên. Trận phá được bằng 1 đòn (kể cả cần đốt phù) thì phá liền; ruộng sắp chín thì giữ lại phá trước giờ chín ~8 phút rồi trộm 2 ô cùng lúc đúng giờ chín.</p>
+</div></div>
+<div class="sheet" id="sh-arena"><div class="sh-head"><b>⚙ Lịch Luận kiếm</b><button data-close>✕</button></div><div class="sh-body">
+  <div id="arenaOpts"></div>
+  <p class="muted">Tối Chủ nhật bot tự đánh, để dành lượt tới 23:55 đánh chốt hạ (bị tụt hạng thì giành lại). Bot tính khả năng thắng từng người phía trên rồi chọn thứ tự đánh cho hạng cuối tuần cao nhất (thua không mất hạng). Thứ Hai tự nhận quà. "Đánh ngay" = đánh hết lượt hôm nay.</p>
+</div></div>
+<div class="sheet" id="sh-forgehelp"><div class="sh-head"><b>⚒ Khí lô tự rèn</b><button data-close>✕</button></div><div class="sh-body">
+  <p class="muted">Bot rèn lần lượt từ trên xuống: món đã có thì bỏ qua, thiếu nguyên liệu thì rèn món kế. Có phôi thì Tôi luyện (−30% nguyên liệu, mất phôi dù thành hay bại). Xong tự mở lò và mặc / cầm món mới nếu tốt hơn. Không rèn trùng giờ boss / Luận kiếm tối CN nếu đang mặc phôi.</p>
+</div></div>
+<div class="sheet" id="sh-xtasks"><div class="sh-head"><b>✅ Việc tự làm — Tiên giới</b><button data-close>✕</button></div><div class="sh-body"><div id="xTasks"></div></div></div>
+<div class="sheet" id="sh-xchoices"><div class="sh-head"><b>🎛 Tùy chọn Tiên giới</b><button data-close>✕</button></div><div class="sh-body"><div id="xChoices"></div></div></div>
+<div class="sheet" id="sh-manual"><div class="sh-head"><b>🖐 Bấm tay</b><button data-close>✕</button></div><div class="sh-body">
+  <div class="btns">
+    <button data-act="collect">✨ Thu tu vi</button>
+    <button data-act="harvest">🌿 Thu Linh điền</button>
+    <button data-act="plant">🌱 Gieo hết</button>
+    <button data-act="take">🔥 Mở lò</button>
+    <button data-act="brew">⚗ Luyện đan</button>
+    <button data-act="trekTake">🎁 Nhận tầm bảo</button>
+    <button data-act="trek">🧭 Đi tầm bảo</button>
+    <button class="danger" data-act="break">⚡ Đột phá</button>
+  </div>
+</div></div>
+<div class="sheet" id="sh-lchoices"><div class="sh-head"><b>🌱 Cây · con · nơi đi</b><button data-close>✕</button></div><div class="sh-body"><div id="lChoices"></div></div></div>
+<div class="sheet" id="sh-lmachines"><div class="sh-head"><b>🏭 Xưởng (món từng máy)</b><button data-close>✕</button></div><div class="sh-body"><p class="muted">Tự động = món đủ nguyên liệu mà kho đang ít nhất.</p><div id="lMachines"></div></div></div>
+<div class="sheet" id="sh-log" style="height:88dvh"><div class="sh-head"><b>📜 Nhật ký</b><button data-close>✕</button></div><div class="sh-body" id="logBody">
+  <div class="chips" id="filters"></div>
+  <label class="sw">Hiện cả dòng trạng thái lặp lại <small class="muted" id="stCount" style="margin:0"></small> <input type="checkbox" class="t" id="showStatus"></label>
+  <p class="muted" id="logInfo" style="margin:4px 0"></p>
+  <div id="logs"></div>
+</div></div>
+<div class="sheet" id="sh-help"><div class="sh-head"><b>❓ Hướng dẫn</b><button data-close>✕</button></div><div class="sh-body guide">
+  <h3>📱 Dùng hằng ngày</h3>
+  <ul>
+    <li>Thấy <span class="pill ok">LÀM THẬT</span> <span class="pill ok">Đang chạy</span> là ổn, không cần làm gì.</li>
+    <li><b>⏸</b> (góc trên) khi muốn tự chơi tay → xong bấm <b>▶</b>. <b>↻</b> = chạy 1 lượt ngay.</li>
+    <li><b>Tổng quan</b>: ô có chấm xanh là đang bật — bấm vào ô để bật/tắt. "Sắp tới" là giờ các việc xong, xếp theo thứ tự.</li>
+    <li>Nút <b>⚙</b> trên mỗi thẻ mở phần cài đặt của thẻ đó.</li>
+  </ul>
+  <h3>⚙ Bot chạy thế nào</h3>
+  <ul>
+    <li>Chạy trên máy chủ <b>24/7</b>; <b>mỗi phút</b> kiểm tra 1 lượt: cái nào xong thì thu, chỗ nào trống thì làm tiếp.</li>
+    <li><b>Boss 20:30</b>: cầm vũ khí mạnh nhất theo hệ boss, đánh ~1 giây/đòn, tự uống Hồi Xuân Đan (HP &lt; 50%). <b>Đừng bật AUTO trên trang game cùng lúc.</b></li>
+    <li><b>Boss tông 21:00</b>: như trên nhưng không uống đan.</li>
+    <li><b>Phá trận</b>: nghe chat thế giới + quét bảng; trận 1 đòn (kể cả đốt phù) thì phá liền; ruộng sắp chín thì phá trước giờ chín ~8 phút rồi trộm 2 ô cùng lúc đúng giờ chín. Hết linh lực / trọng thương thì chỉ trộm.</li>
+    <li><b>Linh điền "Tự động"</b>: trồng loại đang thiếu cho đan; lò thiếu nguyên liệu thì luyện tạm đan tu vi tốt nhất.</li>
+    <li><b>Khí lô</b>: rèn theo hàng đợi, tự mặc món tốt hơn.</li>
+    <li><b>Luận kiếm</b>: tối CN tự đánh + chốt hạ 23:55; thứ Hai nhận quà.</li>
+    <li><b>Hạ giới</b>: chăm ruộng/chuồng/xưởng…, thú đói thiếu cám thì tự gieo thêm; tự nhận điểm danh, nhiệm vụ, thành tựu, mùa giải.</li>
+    <li>Thiếu xu / nguyên liệu thì bỏ qua, không tự mua.</li>
+  </ul>
+  <h3>⚠ Lưu ý</h3>
+  <ul>
+    <li>Đừng chạy Tampermonkey cùng lúc.</li>
+    <li>Đổi cài đặt xong nhớ nhắn deploy để giữ khi máy chủ khởi động lại.</li>
+    <li>Nhật ký: <b>[LÀM]</b> đã làm · <b>[LỖI]</b> có vấn đề · <b>[DỰ ĐỊNH]</b> chỉ đọc, chưa làm thật.</li>
+  </ul>
+</div></div>
 <div id="toast"></div>
 
 <script>
@@ -282,56 +316,58 @@
   const post = (url, body) => fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body || {}) }).then((r) => r.json());
   const toast = (t) => { const e = $("#toast"); e.textContent = t; e.style.display = "block"; clearTimeout(e._t); e._t = setTimeout(() => (e.style.display = "none"), 2500); };
   const hm = (t, now) => !t ? "–" : now && t <= now ? "XONG" : new Date(t).toLocaleTimeString("vi-VN", { hour: "2-digit", minute: "2-digit" });
-  const stat = (label, value, cls = "") => `<div class="stat ${cls}"><small>${label}</small><b>${value}</b></div>`;
+  const mini = (label, value, cls = "") => `<div><small>${label}</small><b class="${cls}">${value}</b></div>`;
+  const line = (label, value) => `<div class="line"><span>${label}</span><span>${value}</span></div>`;
+  const sw = (label, attr, on) => `<label class="sw">${esc(label)} <input type="checkbox" class="t" ${attr} ${on ? "checked" : ""}></label>`;
+  const row = (label, html) => `<div class="row"><span>${label}</span>${html}</div>`;
+  const opt = (list, value, extra = []) => [...extra, ...list].map((o) => `<option value="${esc(o.id)}" ${o.locked ? "disabled" : ""} ${o.id === value ? "selected" : ""}>${esc(o.name)}${o.locked ? " 🔒" : ""}</option>`).join("");
   const prog = (v, max, cls = "") => `<div class="prog ${cls}"><i style="width:${max ? Math.max(0, Math.min(100, (v / max) * 100)).toFixed(1) : 0}%"></i></div>`;
   const rel = (t, now = Date.now()) => {
     const m = Math.round((t - now) / 60000);
     if (m <= 0) return "xong";
-    return m < 60 ? `còn ${m}p` : `còn ${Math.floor(m / 60)}g${String(m % 60).padStart(2, "0")}`;
+    return m < 60 ? `${m}p` : `${Math.floor(m / 60)}g${String(m % 60).padStart(2, "0")}`;
   };
-  const vnNow = () => new Date(Date.now() + 7 * 3600e3); // đọc bằng getUTC*
-  const vnAt = (min, dayOffset = 0) => { const d = vnNow(); return Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate() + dayOffset) - 7 * 3600e3 + min * 60e3; };
+  const vnNow = () => new Date(Date.now() + 7 * 3600e3);
+  const vnAt = (min) => { const d = vnNow(); return Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()) - 7 * 3600e3 + min * 60e3; };
   const badge = (id, text, cls) => { const e = $(id); e.textContent = text; e.className = "pill " + (cls || ""); };
-  const sw = (label, attr, on) => `<label class="sw">${esc(label)} <input type="checkbox" ${attr} ${on ? "checked" : ""}></label>`;
-  const row = (label, html) => `<div class="row"><span>${label}</span>${html}</div>`;
-  const opt = (list, value, extra = []) => [...extra, ...list].map((o) => `<option value="${esc(o.id)}" ${o.locked ? "disabled" : ""} ${o.id === value ? "selected" : ""}>${esc(o.name)}${o.locked ? " 🔒" : ""}</option>`).join("");
+  const fmt = (n) => (n || 0).toLocaleString("vi");
   const AUTO = { id: "auto", name: "Tự động" }, OFF = { id: "off", name: "Tắt" };
   const EL = { kim: "Kim", moc: "Mộc", thuy: "Thủy", hoa: "Hỏa", tho: "Thổ" };
-  const XTASKS = { collect: "Thu tu vi", field: "Linh điền (thu + gieo)", furnace: "Lò đan (mở + luyện)", trek: "Tầm bảo", zoo: "Thú viên (thu + cho ăn)", secret: "Bí cảnh (vào hết lượt mỗi ngày, có dùng Truyền Tống Phù)", boss: "Boss Tiên giới 20:30 (có uống Hồi Xuân Đan)", sboss: "Boss tông 21:00 (không uống đan)", arena: "Luận kiếm: tối CN đánh hết lượt + T2 nhận quà", hunt: "Săn yêu thú (thử nghiệm)", };
+  const XTASKS = { collect: "Thu tu vi", field: "Linh điền (thu + gieo)", furnace: "Lò đan (mở + luyện)", trek: "Tầm bảo", zoo: "Thú viên (thu + cho ăn)", forge: "Khí lô (rèn theo hàng đợi)", secret: "Bí cảnh (vào hết lượt mỗi ngày, có dùng Truyền Tống Phù)", boss: "Boss Tiên giới 20:30 (có uống Hồi Xuân Đan)", sboss: "Boss tông 21:00 (không uống đan)", arena: "Luận kiếm: tối CN đánh + T2 nhận quà", hunt: "Săn yêu thú", siege: "Tự động phá trận", steal: "Tự động trộm ở động phủ đang mở" };
+  const LICON = { care: "💧", field: "🌾", flowers: "🌸", bees: "🐝", trees: "🍎", pond: "🐟", ranch: "🐄", workshop: "🏭", silk: "🐛", herb: "🌿", forest: "🌲", compost: "🪱", shroom: "🍄", legend: "🐉", explore: "🧭", diner: "🍜", orders: "📦", claims: "🎁" };
   let S = null, built = {}, filter = "TIÊN GIỚI", L = null;
   const FILTERS = [["TIÊN GIỚI", "☯ Tiên giới"], ["LÀM", "✓ Đã làm"], ["LỖI", "⚠ Lỗi"], ["BOSS", "Boss"], ["TRỘM", "Trộm"], ["PHÁ TRẬN", "Phá"], ["SĂN", "Săn"], ["HẠ GIỚI", "Hạ Giới"]];
   const lineClass = (m) => /LỖI|lỗi/.test(m) ? "err" : /BOSS/.test(m) ? "boss" : /TRỘM|PHÁ TRẬN|SĂN/.test(m) ? "loot" : /\[LÀM\]/.test(m) ? "ok" : "";
+
+  // ---- bảng trượt ----
+  const closeSheets = () => { for (const s of $$(".sheet.open")) s.classList.remove("open"); $("#shade").classList.remove("on"); };
+  const openSheet = (id) => { closeSheets(); $("#" + id).classList.add("open"); $("#shade").classList.add("on"); if (id === "sh-log") loadLogs(); };
+  document.addEventListener("click", (e) => {
+    const o = e.target.closest("[data-open]"); if (o) return openSheet(o.dataset.open);
+    if (e.target.closest("[data-close]") || e.target.id === "shade") closeSheets();
+  });
+
   async function loadLogs() {
-    if (!$("#tab-log").classList.contains("on")) return;
+    if (!$("#sh-log").classList.contains("open")) return;
     const q = new URLSearchParams({ f: filter, all: $("#showStatus").checked ? "1" : "" });
     try { L = await (await fetch("/logs?" + q)).json(); } catch (e) { return; }
     $("#filters").innerHTML = FILTERS.map(([k, l]) => `<button data-f="${k}" class="${k === filter ? "on" : ""}">${l}${L.counts[k] ? ` <small>${L.counts[k]}</small>` : ""}</button>`).join("");
     $("#stCount").textContent = L.statusLines ? `(${L.statusLines} dòng)` : "";
     $("#logInfo").textContent = `Hôm nay (${L.day.split("-").reverse().join("/")}) · ${L.total} dòng · mới nhất ở trên`;
-    const keep = $("#logs").scrollTop;
     $("#logs").innerHTML = L.lines.length ? L.lines.map(([t, m]) => `<div class="ll ${lineClass(m)}"><span class="lt">${new Date(t).toLocaleTimeString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh" })}</span>${esc(m)}</div>`).join("") : '<div class="day">(không có dòng nào)</div>';
-    $("#logs").scrollTop = keep;
   }
-  $("#filters").onclick = (e) => { const b = e.target.closest("[data-f]"); if (b) { filter = b.dataset.f; $("#logs").scrollTop = 0; loadLogs(); } };
+  $("#filters").onclick = (e) => { const b = e.target.closest("[data-f]"); if (b) { filter = b.dataset.f; $("#logBody").scrollTop = 0; loadLogs(); } };
   $("#showStatus").onchange = () => loadLogs();
 
   function showTab(t) {
+    if (!$("#p-" + t)) t = "home";
     for (const b of $$("nav button")) b.classList.toggle("on", b.dataset.tab === t);
-    for (const s of $$("section")) s.classList.toggle("on", s.id === "tab-" + t);
+    for (const p of $$(".page")) p.classList.toggle("on", p.id === "p-" + t);
     localStorage.tab = t;
-    $("#xsub").classList.toggle("off", t !== "xian");
-    if (t === "log") loadLogs();
+    $("main").scrollTop = 0;
   }
   for (const b of $$("nav button")) b.onclick = () => showTab(b.dataset.tab);
-  showTab(localStorage.tab || "xian");
-  function showSub(k) {
-    for (const b of $$("#xsub button")) b.classList.toggle("on", b.dataset.s === k);
-    for (const c of $$("[data-sub]")) c.classList.toggle("hide", c.dataset.sub !== k);
-    localStorage.sub = k;
-    scrollTo(0, 0);
-  }
-  for (const b of $$("#xsub button")) b.onclick = () => showSub(b.dataset.s);
-  showSub(localStorage.sub || "home");
+  showTab(localStorage.tab);
 
   // Chỉ vẽ lại ô chọn / công tắc khi cài đặt đổi (không làm mất thao tác đang dở)
   function once(id, key, html) {
@@ -346,177 +382,160 @@
     $("#mode").className = "pill " + (st.dryRun ? "warn" : "ok");
     $("#state").textContent = st.paused ? "Tạm dừng" : "Đang chạy";
     $("#state").className = "pill " + (st.paused ? "bad" : "ok");
-    $("#pause").textContent = st.paused ? "▶ Chạy tiếp" : "⏸ Tạm dừng";
-    $("#dry").textContent = st.dryRun ? "Đang CHỈ ĐỌC → bật LÀM THẬT" : "Đang LÀM THẬT → chuyển CHỈ ĐỌC";
+    $("#pause").textContent = st.paused ? "▶" : "⏸";
+    $("#dryTxt").textContent = st.dryRun ? "Đang CHỈ ĐỌC — bấm để làm thật" : "Đang LÀM THẬT — bấm để chỉ đọc";
+    const always = st.siegeFrom === 0 && st.siegeTo === 24;
     $("#xianOn").checked = !!st.xianEnabled;
     $("#lowerOn").checked = !!st.lower.enabled;
+    $("#tSiege").checked = !!st.tasks.siege;
+    $("#tSteal").checked = !!st.tasks.steal;
+    $("#tArena").checked = !!st.tasks.arena;
+    $("#tAlways").checked = always;
 
-    // ---- Tiên giới ----
-    const x = s.xian;
-    const now = x?.now || Date.now();
+    // ---- Tổng quan ----
+    const x = s.xian, now = x?.now || Date.now();
     $("#clock").textContent = new Date().toLocaleTimeString("vi-VN", { hour: "2-digit", minute: "2-digit", timeZone: "Asia/Ho_Chi_Minh" });
-    $("#xHero").innerHTML = x ? `<div class="hero"><div><small class="muted" style="margin:0">Tu vi</small><div class="big">${x.xp.toLocaleString("vi")} <small>/ ${x.need.toLocaleString("vi")}${x.pending ? ` · +${x.pending} chờ thu` : ""}</small></div></div><span class="pct">${Math.floor((x.xp / x.need) * 100)}%</span></div>${prog(x.xp, x.need)}` : '<p class="muted">Đang tải…</p>';
+    $("#xHero").innerHTML = x ? `<div class="hero"><span class="lbl">☯ Tu vi</span><span class="big">${fmt(x.xp)}</span><span class="sub">/ ${fmt(x.need)}${x.pending ? ` · +${fmt(x.pending)} chờ thu` : ""}</span><span class="pct">${Math.floor((x.xp / x.need) * 100)}%</span></div>${prog(x.xp, x.need)}` : '<span class="muted">Đang tải…</span>';
     const ev = [];
     const add = (ic, what, sub, t, state) => ev.push({ ic, what, sub, t, state });
     if (x) {
-      add("🌿", "Linh điền", x.fieldUsed ? `${x.fieldUsed}/${x.fieldTotal} ô đang trồng` : "Ruộng trống", x.fieldUsed ? x.fieldReadyAt : null);
-      add("⚗", "Lò đan", x.furnace ? esc(x.furnace.name) : "Đang nghỉ", x.furnace?.readyAt ?? null);
-      add("🧭", "Tầm bảo", x.trek ? esc(x.trek.name) : "Chưa đi", x.trek?.readyAt ?? null);
-      add("⚒", "Khí lô", x.smith ? esc(x.smith.name) : "Đang nghỉ", x.smith?.readyAt ?? null);
+      add("🌿", "Linh điền", x.fieldUsed ? `${x.fieldUsed}/${x.fieldTotal} ô` : "trống", x.fieldUsed ? x.fieldReadyAt : null);
+      add("⚗", "Lò đan", x.furnace ? esc(x.furnace.name) : "nghỉ", x.furnace?.readyAt ?? null);
+      add("🧭", "Tầm bảo", x.trek ? esc(x.trek.name) : "chưa đi", x.trek?.readyAt ?? null);
+      add("⚒", "Khí lô", x.smith ? esc(x.smith.name) : "nghỉ", x.smith?.readyAt ?? null);
       if (x.zoo) add("🐾", "Thú viên", x.zoo.hungry ? `${x.zoo.hungry} con đói` : `${x.zoo.n} con`, x.zoo.ripe ? now - 1 : isFinite(x.zoo.next) ? x.zoo.next : null);
     }
-    for (const [ic, name, bb] of [["🐉", "Boss Tiên giới", s.boss], ["🏯", "Boss tông", s.sboss]]) {
+    for (const [ic, nm, bb] of [["🐉", "Boss", s.boss], ["🏯", "Boss tông", s.sboss]]) {
       if (!bb || !["soon", "live"].includes(bb.phase)) continue;
-      add(ic, name, bb.phase === "live" ? "⚔ Bot đang đánh" : `${bb.el ? `Hệ ${EL[bb.el] || esc(bb.el)}` : "Hệ bí mật"}`, bb.from, bb.phase === "live" ? "live" : "");
+      add(ic, nm, bb.phase === "live" ? "bot đang đánh" : bb.el ? `hệ ${EL[bb.el] || esc(bb.el)}` : "hệ bí mật", bb.from, bb.phase === "live" ? "live" : "");
     }
     const wd = vnNow().getUTCDay();
-    if (st.tasks.arena && wd === 0) {
-      add("🗡", "Luận kiếm", `Tự đánh${st.arenaReserve ? ` · chốt hạ 23:55` : ""}`, vnAt(st.arenaAt));
-    } else if (st.tasks.arena && wd === 1) add("🏆", "Luận kiếm", "Thứ Hai: tự nhận quà tuần", null);
+    if (st.tasks.arena && wd === 0) add("🗡", "Luận kiếm", st.arenaReserve ? "chốt hạ 23:55" : "tự đánh", vnAt(st.arenaAt));
+    else if (st.tasks.arena && wd === 1) add("🏆", "Luận kiếm", "T2 nhận quà", null);
     ev.sort((a, b) => (a.t ?? 9e15) - (b.t ?? 9e15));
     $("#timeline").innerHTML = ev.length ? ev.map((e) => {
       const done = e.t != null && e.t <= now && e.state !== "live";
       const cls = e.state === "live" ? "live" : done ? "done" : e.t && e.t - now < 30 * 60e3 ? "soon" : "";
-      const when = e.state === "live" ? `<b>ĐANG ĐÁNH</b>` : e.t == null ? `<b style="color:var(--muted)">–</b>` : done ? `<b>✓ Xong</b><small>bot sẽ thu</small>` : `<b>${hm(e.t)}</b><small>${rel(e.t, now)}</small>`;
-      return `<div class="ev ${cls}"><span class="ic">${e.ic}</span><div class="what"><b>${e.what}</b><small>${e.sub}</small></div><div class="when">${when}</div></div>`;
-    }).join("") : '<p class="muted">Đang tải…</p>';
+      const when = e.state === "live" ? `<b>ĐANG ĐÁNH</b>` : e.t == null ? `<b style="color:var(--muted)">–</b>` : done ? `<b>✓ Xong</b>` : `<b>${hm(e.t)}</b><small>${rel(e.t, now)}</small>`;
+      return `<div class="ev ${cls}"><i>${e.ic}</i><div class="what"><b>${e.what}</b><small>${e.sub}</small></div><div class="when">${when}</div></div>`;
+    }).join("") : '<span class="muted">Đang tải…</span>';
     $("#xStats").innerHTML = x ? [
-      stat("💎 Linh thạch", x.stones.toLocaleString("vi")),
-      stat("🗡 Vũ khí", esc(x.weapon)),
-      stat("⚡ Linh lực", `${x.qiLeft ?? "–"}/${x.mp ?? "–"}`),
-      stat("❤ Hồi Xuân Đan", `${x.healPills ?? "–"} viên`, x.healPills < (st.healKeep || 0) ? "hot" : ""),
-      stat("🐺 Lượt săn", `${x.huntsLeft ?? "–"}/${x.huntPerDay ?? 10} · ${st.tasks.hunt ? `lúc ${String(st.huntFrom).padStart(2, "0")}:00` : "tắt"}`),
-      stat("📜 Phá Trận Phù", `${x.phu} lá`),
-      ...(x.hurtUntil ? [stat("🩸 Trọng thương tới", hm(x.hurtUntil), "alert")] : []),
-      stat("🌀 Bí cảnh", !x.secret?.length ? "–" : x.secret.map((s) => `${s.name}: ${s.free || s.extra ? `còn ${s.free ? "1 miễn phí + " : ""}${s.extra} lượt thêm (${s.tickets} phù)` : `đã vào ${s.n}/${s.total}`}${s.reached != null ? ` · qua ${s.reached}/${s.floors} tầng` : ""}`).join("<br>"), "wide"),
-    ].join("") : stat("Trạng thái", "Đang tải…");
+      mini("💎 Linh thạch", fmt(x.stones)),
+      mini("⚡ Linh lực", `${x.qiLeft ?? "–"}/${x.mp ?? "–"}`),
+      mini("❤ Hồi Xuân", `${x.healPills ?? "–"} viên`, x.healPills < (st.healKeep || 0) ? "hot" : ""),
+      mini("🗡 Vũ khí", esc(x.weapon)),
+    ].join("") : "";
+
+    // ---- Đánh ----
+    const phase = { soon: "Chưa tới giờ", live: "⚔ ĐANG ĐÁNH", won: "Đã hạ", fled: "Đã rút" };
+    const pcls = { soon: "info", live: "bad", won: "ok", fled: "warn" };
+    const bossRow = (ic, nm, bb, on, extra) => !bb ? `<div class="boss"><div class="top"><b>${ic} ${nm}</b><span class="pill">Chưa có</span></div></div>` :
+      `<div class="boss"><div class="top"><b>${ic} ${nm} ${hm(bb.from)}</b><span class="pill ${on ? pcls[bb.phase] || "" : ""}">${on ? phase[bb.phase] || bb.phase : "Bot tắt"}</span></div>` +
+      `${prog(bb.hp || 0, bb.max || 0, "red")}<div class="meta"><span>Máu ${fmt(bb.hp)} / ${fmt(bb.max)} · ${bb.el ? `hệ ${EL[bb.el] || esc(bb.el)}` : "hệ bí mật"}</span><span>Bạn ${fmt(bb.mine?.d)} · hạng ${bb.mine?.rank ?? "–"}</span></div>${extra ? `<div class="meta"><span>${extra}</span></div>` : ""}</div>`;
+    $("#bosses").innerHTML = bossRow("🐉", "Boss Tiên giới", s.boss, st.tasks.boss, `Hồi Xuân ${x?.healPills ?? "–"} viên · ${st.healKeep ? `tự uống, giữ ${st.healKeep}` : "không uống"}`) + bossRow("🏯", "Boss tông", s.sboss, st.tasks.sboss, "Không uống đan");
+
     const sg = s.siege || {};
     const dmg = x?.siegeDmg || 0, dmgP = Math.round(dmg * 1.5);
     const hourOpt = (from, to, v) => Array.from({ length: to - from + 1 }, (_, i) => from + i).map((h) => `<option value="${h}" ${h === v ? "selected" : ""}>${String(h).padStart(2, "0")}:00</option>`).join("");
-    const always = st.siegeFrom === 0 && st.siegeTo === 24;
+    if (!(st.tasks.siege || st.tasks.steal)) badge("#siegeBadge", "Tắt", "");
+    else if (x?.hurtUntil) badge("#siegeBadge", `Trọng thương → ${hm(x.hurtUntil)}`, "bad");
+    else badge("#siegeBadge", sg.active ? `● Canh ${always ? "24/7" : `${st.siegeFrom}–${st.siegeTo}h`}` : "Ngoài giờ", sg.active ? "ok" : "warn");
+    $("#siegeStats").innerHTML = x ? [
+      mini("⚡ Linh lực", `${x.qiLeft ?? "–"}/${x.mp ?? "–"}`),
+      mini("📜 Phù", `${x.phu}${st.siegeTalisman ? "" : " (tắt)"}`),
+      mini("💥 1 đòn", `${dmg}${st.siegeTalisman && x.phu ? `/${dmgP}` : ""}`),
+      mini(sg.broke || sg.stolen ? "Phá · trộm" : "Quét lúc", sg.broke || sg.stolen ? `${sg.broke} · ${sg.stolen} ô` : sg.lastScan ? hm(sg.lastScan) : "–", sg.broke || sg.stolen ? "good" : ""),
+    ].join("") : "";
     once("#siegeSw", JSON.stringify([st.tasks.siege, st.tasks.steal, st.siegeFrom, st.siegeTo]),
-      sw("Tự động PHÁ trận (tắt = không đánh)", 'data-xtask="siege"', st.tasks.siege) +
+      sw("Tự động PHÁ trận", 'data-xtask="siege"', st.tasks.siege) +
       sw("Tự động TRỘM ở động phủ đang mở", 'data-xtask="steal"', st.tasks.steal) +
       row("Giờ phá &amp; trộm", `<select data-swin="1"><option value="always" ${always ? "selected" : ""}>Luôn luôn (24/7)</option><option value="hours" ${always ? "" : "selected"}>Theo khung giờ</option></select>`) +
       (always ? "" :
-        row("Tự động từ", `<select data-siege="siegeFrom">${hourOpt(0, 23, st.siegeFrom)}</select>`) +
-        row("tới", `<select data-siege="siegeTo">${hourOpt(1, 24, st.siegeTo).replace(">24:00<", ">24:00 (nửa đêm)<")}</select>`)));
-    const rule = st.siegeMode === "fixed" ? `độ bền ≤ ${st.siegeMaxHp.toLocaleString("vi")}`
-      : `≤ ${2 * dmg}${st.siegeTalisman && x?.phu ? ` · có phù ≤ ${2 * dmgP}` : ""}`;
-    $("#siegeStats").innerHTML = x ? [
-      stat("Linh lực (lượt đánh)", `${x.qiLeft ?? "–"}/${x.mp ?? "–"}`),
-      stat("Phá Trận Phù", `${x.phu} lá · ${st.siegeTalisman ? "dùng" : "không dùng"}`),
-      stat("1 đòn", `${dmg}${st.siegeTalisman ? ` · có phù ${dmgP}` : ""}`),
-      stat("Phá khi", rule),
-      stat("Giờ canh", (st.tasks.siege || st.tasks.steal) ? (always ? "Luôn luôn (24/7)" : `${String(st.siegeFrom).padStart(2, "0")}:00–${st.siegeTo}:00`) : "Tắt"),
-      stat("Lần quét cuối", sg.lastScan ? hm(sg.lastScan) : "–"),
-      ...(x.hurtUntil ? [stat("🩸 Trọng thương tới", hm(x.hurtUntil), "alert")] : []),
-      ...(sg.broke || sg.stolen ? [stat("Từ lúc bật bot", `phá ${sg.broke} · trộm ${sg.stolen} ô`, "good")] : []),
-    ].join("") : "";
-    if (!(st.tasks.siege || st.tasks.steal)) badge("#siegeBadge", "Tắt", "");
-    else if (x?.hurtUntil) badge("#siegeBadge", "Trọng thương", "bad");
-    else badge("#siegeBadge", sg.active ? "● Đang canh" : "Ngoài giờ", sg.active ? "ok" : "warn");
+        row("Từ", `<select data-siege="siegeFrom">${hourOpt(0, 23, st.siegeFrom)}</select>`) +
+        row("Tới", `<select data-siege="siegeTo">${hourOpt(1, 24, st.siegeTo).replace(">24:00<", ">24:00 (nửa đêm)<")}</select>`)));
     const hpOpts = [300, 500, 700, 1000, 1500, 2000, 3000, 5000];
     if (!hpOpts.includes(st.siegeMaxHp)) hpOpts.push(st.siegeMaxHp), hpOpts.sort((a, b) => a - b);
     const sel = (attr, list, v) => `<select ${attr}>${list.map(([val, l]) => `<option value="${val}" ${String(val) === String(v) ? "selected" : ""}>${l}</option>`).join("")}</select>`;
     once("#siegeOpts", JSON.stringify([st.siegeMode, st.siegeTalisman, st.siegeEvery, st.siegeMaxHp, dmg]), [
       row("Kiểu phá", sel('data-smode="1"', [["two", `Tối đa 2 đòn (≤ ${2 * dmg})`], ["fixed", "Độ bền ≤ mức cố định"]], st.siegeMode)),
       st.siegeMode === "fixed"
-        ? row("Mức độ bền ≤", `<select data-siege="siegeMaxHp">${hpOpts.map((v) => `<option value="${v}" ${v === st.siegeMaxHp ? "selected" : ""}>${v.toLocaleString("vi")}${dmg ? ` (${Math.ceil(v / dmg)} đòn)` : ""}</option>`).join("")}</select>`)
+        ? row("Mức độ bền ≤", `<select data-siege="siegeMaxHp">${hpOpts.map((v) => `<option value="${v}" ${v === st.siegeMaxHp ? "selected" : ""}>${fmt(v)}${dmg ? ` (${Math.ceil(v / dmg)} đòn)` : ""}</option>`).join("")}</select>`)
         : row("Dùng Phá Trận Phù", sel('data-sphu="1"', [["1", `Có (trận ${2 * dmg + 1}–${2 * dmgP})`], ["0", "Không"]], st.siegeTalisman ? "1" : "0")),
       row("Quét toàn bộ mỗi", `<select data-siege="siegeEvery">${[3, 5, 10, 15, 30, 60].map((v) => `<option value="${v}" ${v === st.siegeEvery ? "selected" : ""}>${v} giây</option>`).join("")}</select>`),
     ].join(""));
     $("#seenList").innerHTML = (sg.ripeList || []).length ? sg.ripeList.map((e) =>
-      `<div class="row"><span><b>${esc(e.who)}</b>${e.herbs ? ` · ${esc(e.herbs)}` : ""}${e.next ? ` · chín <b>${hm(e.next, Date.now())}</b>` : ""}<br><small class="muted">${esc(e.plan)} · thấy lúc ${hm(e.at)}</small></span></div>`).join("")
-      : '<p class="muted">Chưa thấy ruộng nhà nào. Bot chỉ thấy ruộng khi trận của họ đang mở (do bot hoặc người khác phá). Mất khi deploy lại.</p>';
-    const b = s.boss;
-    const phase = { soon: "Chưa tới giờ", live: "⚔ ĐANG ĐÁNH", won: "Đã hạ", fled: "Đã rút lui" };
-    const pcls = { soon: "info", live: "bad", won: "ok", fled: "warn" };
-    if (b) badge("#bossBadge", phase[b.phase] || b.phase, pcls[b.phase]); else badge("#bossBadge", "…");
-    $("#bossStats").innerHTML = b ? [
-      stat("Giờ", `${hm(b.from)}–${hm(b.to)}`),
-      stat("Hệ", b.el ? EL[b.el] || esc(b.el) : "Bí mật"),
-      stat("Hồi Xuân Đan", `${x?.healPills ?? "–"} viên · ${st.healKeep ? `tự uống, giữ ${st.healKeep}` : "tắt"}`),
-      stat("Bạn gây", `${(b.mine?.d || 0).toLocaleString("vi")} · hạng ${b.mine?.rank ?? "–"}`, b.mine?.d ? "hot" : ""),
-      `<div class="stat wide"><small>Máu Boss</small><b>${(b.hp || 0).toLocaleString("vi")} / ${(b.max || 0).toLocaleString("vi")}</b>${prog(b.hp || 0, b.max || 0, "red")}</div>`,
-    ].join("") : stat("Boss", "Đang tải…");
-    const sb = s.sboss;
-    if (sb) badge("#sbossBadge", st.tasks.sboss ? phase[sb.phase] || sb.phase : "Bot tắt", st.tasks.sboss ? pcls[sb.phase] : ""); else badge("#sbossBadge", "Chưa có");
-    $("#sbossStats").innerHTML = sb ? [
-      stat("Giờ", `${hm(sb.from)}–${hm(sb.to)}`),
-      stat("Hệ", sb.el ? EL[sb.el] || esc(sb.el) : "Bí mật"),
-      stat("Bạn gây", `${(sb.mine?.d || 0).toLocaleString("vi")} · hạng ${sb.mine?.rank ?? "–"}`, sb.mine?.d ? "hot" : ""),
-      stat("Đan", "Không uống đan"),
-      `<div class="stat wide"><small>Máu Boss tông</small><b>${(sb.hp || 0).toLocaleString("vi")} / ${(sb.max || 0).toLocaleString("vi")}</b>${prog(sb.hp || 0, sb.max || 0, "red")}</div>`,
-    ].join("") : stat("Boss tông", "Chưa có (chưa vào tông?)");
-    const fq = st.forgeQueue || [], gl = ch.gear || [], fs = s.forge || {};
-    once("#forgeSw", JSON.stringify([st.tasks.forge, st.forgeTemper]),
-      sw("Tự rèn theo hàng đợi", 'data-xtask="forge"', st.tasks.forge) +
-      sw("Dùng phôi (Tôi luyện) khi có", 'data-ftemper="1"', st.forgeTemper !== false));
-    $("#forgeStats").innerHTML = [
-      stat("Khí lô", x?.smith ? `${esc(x.smith.name)} · ${hm(x.smith.readyAt, x.now)}` : "Đang nghỉ"),
-      stat("Món kế", fs.wait ? esc(fs.wait) : fs.next ? esc(fs.next) : "–"),
-      ...(fs.notes?.length ? [stat("Bỏ qua", fs.notes.map(esc).join("<br>"), "wide")] : []),
-    ].join("");
-    if (!st.tasks.forge) badge("#forgeBadge", "Tắt", "");
-    else if (x?.smith) badge("#forgeBadge", x.smith.readyAt <= now ? "✓ Xong" : `Đang rèn · ${rel(x.smith.readyAt, now)}`, x.smith.readyAt <= now ? "ok" : "info");
-    else badge("#forgeBadge", fs.wait ? "Chờ" : "Nghỉ", "warn");
-    const order = [...fq.filter((id) => gl.some((g) => g.id === id)), ...gl.map((g) => g.id).filter((id) => !fq.includes(id))];
-    once("#forgeList", JSON.stringify([fq, gl.map((g) => g.id)]), order.map((id) => {
-      const g = gl.find((v) => v.id === id), i = fq.indexOf(id);
-      return row(`${i >= 0 ? `<b>${i + 1}.</b> ` : ""}${esc(g.name)} <small>${esc(g.slot)}${g.el ? ` · ${esc(g.el)}` : ""}</small>`,
-        `<span>${i > 0 ? `<button data-fup="${id}">↑</button> ` : ""}<input type="checkbox" data-fq="${id}" ${i >= 0 ? "checked" : ""}></span>`);
-    }).join(""));
+      `<div class="line"><span>🌿 <b style="color:var(--text)">${esc(e.who)}</b>${e.herbs ? ` · ${esc(e.herbs)}` : ""}</span><span>${e.next ? `chín <b>${hm(e.next, Date.now())}</b>` : esc(e.plan)}</span></div>`).join("")
+      : '<p class="muted" style="margin:2px 0 0">🌿 Chưa thấy ruộng nhà nào (chỉ thấy khi trận của họ đang mở).</p>';
+
     const ar = s.arena;
+    badge("#arenaBadge", !st.tasks.arena ? "Tắt" : ar?.rank ? `Hạng ${ar.rank}/${ar.size ?? "–"}` : "…", !st.tasks.arena ? "" : ar?.rank && ar.rank <= 3 ? "warn" : "info");
+    const hh = (m) => `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
     $("#arenaStats").innerHTML = ar ? [
-      stat("🏆 Hạng", `${ar.rank ?? "–"}/${ar.size ?? "–"}`, ar.rank && ar.rank <= 3 ? "hot" : ""),
-      stat("💎 Quà tuần", `${ar.prize ?? 0} linh thạch`),
-      stat("Lượt hôm nay", `${ar.left ?? "–"}/5`),
-      stat("Lịch", st.tasks.arena ? `CN ${String(Math.floor(st.arenaAt / 60)).padStart(2, "0")}:${String(st.arenaAt % 60).padStart(2, "0")}${st.arenaReserve ? ` + ${st.arenaReserve} lượt 23:55` : ""} · T2 nhận quà` : "tắt"),
-      stat("Đã học", ar.model?.n >= 6 ? `${ar.model.n} đòn` : `chưa đủ (${ar.model?.n ?? 0} đòn)`),
-      ...(ar.plan ? [stat("Khả năng thắng", esc(ar.plan), "wide")] : []),
-      ...(ar.last ? [stat("Lần trước", esc(ar.last), "wide")] : []),
-    ].join("") : stat("Luận kiếm", "Đang tải…");
-    badge("#arenaBadge", !st.tasks.arena ? "Tắt" : ar?.rank ? `Hạng ${ar.rank}` : "…", !st.tasks.arena ? "" : "info");
+      line("Lượt hôm nay · quà tuần", `${ar.left ?? "–"}/5 · ${ar.prize ?? 0} linh thạch`),
+      line("Lịch", st.tasks.arena ? `CN ${hh(st.arenaAt)}${st.arenaReserve ? ` + ${st.arenaReserve} lượt 23:55` : ""} · T2 nhận quà` : "tắt"),
+      ...(ar.plan ? [line("Khả năng thắng", esc(ar.plan))] : []),
+      ...(ar.last ? [line("Lần trước", esc(ar.last))] : [line("Đã học", ar.model?.n >= 6 ? `${ar.model.n} đòn` : `chưa đủ (${ar.model?.n ?? 0} đòn)`)]),
+    ].join("") : '<span class="muted">Đang tải…</span>';
     once("#arenaOpts", JSON.stringify([st.tasks.arena, st.arenaAt, st.arenaReserve]),
       sw("Tự đánh tối Chủ nhật + nhận quà thứ Hai", 'data-xtask="arena"', st.tasks.arena) +
       row("Giờ đánh tối CN", `<select data-arena="1">${[[1410, "23:30"], [1420, "23:40 (nên dùng)"], [1425, "23:45"]].map(([v, l]) => `<option value="${v}" ${v === st.arenaAt ? "selected" : ""}>${l}</option>`).join("")}</select>`) +
       row("Để dành chốt hạ 23:55", `<select data-reserve="1">${[[0, "Không"], [1, "1 lượt (nên dùng)"], [2, "2 lượt"]].map(([v, l]) => `<option value="${v}" ${v === st.arenaReserve ? "selected" : ""}>${l}</option>`).join("")}</select>`));
+
+    // ---- Rèn ----
+    const fq = st.forgeQueue || [], gl = ch.gear || [], fs = s.forge || {};
+    if (!st.tasks.forge) badge("#forgeBadge", "Tắt", "");
+    else if (x?.smith) badge("#forgeBadge", x.smith.readyAt <= now ? "✓ Xong" : `Đang rèn · ${rel(x.smith.readyAt, now)}`, x.smith.readyAt <= now ? "ok" : "info");
+    else badge("#forgeBadge", fs.wait ? "Chờ" : "Nghỉ", "warn");
+    $("#forgeStats").innerHTML = [
+      line("Đang rèn", x?.smith ? `<b>${esc(x.smith.name)}</b> · ${x.smith.readyAt <= now ? "✓ xong" : `xong ${hm(x.smith.readyAt)}`}` : "–"),
+      line("Món kế", fs.wait ? esc(fs.wait) : fs.next ? esc(fs.next) : "–"),
+      ...(fs.notes?.length ? [line("Bỏ qua", fs.notes.map(esc).join(" · "))] : []),
+    ].join("");
+    once("#forgeSw", JSON.stringify([st.tasks.forge, st.forgeTemper]),
+      sw("Tự rèn theo hàng đợi", 'data-xtask="forge"', st.tasks.forge) +
+      sw("Dùng phôi (Tôi luyện) khi có", 'data-ftemper="1"', st.forgeTemper !== false));
+    const order = [...fq.filter((id) => gl.some((g) => g.id === id)), ...gl.map((g) => g.id).filter((id) => !fq.includes(id))];
+    once("#forgeList", JSON.stringify([fq, gl.map((g) => g.id)]), order.map((id) => {
+      const g = gl.find((v) => v.id === id), i = fq.indexOf(id);
+      return `<div class="fq ${i < 0 ? "off" : ""}"><span class="n">${i >= 0 ? i + 1 : ""}</span><span class="nm">${esc(g.name)} <small>${esc(g.slot)}${g.el ? ` · ${esc(g.el)}` : ""}</small></span>${i > 0 ? `<button data-fup="${id}">↑</button>` : ""}<input type="checkbox" class="t" data-fq="${id}" ${i >= 0 ? "checked" : ""}></div>`;
+    }).join("") || '<span class="muted">Chưa có danh sách đồ.</span>');
+
+    // ---- Tùy chọn Tiên giới ----
     once("#xTasks", JSON.stringify(st.tasks), Object.entries(XTASKS).map(([k, l]) => sw(l, `data-xtask="${k}"`, st.tasks[k])).join(""));
     if (ch.herbs) once("#xChoices", JSON.stringify([st.herb, st.pill, st.place, st.beast, st.huntFrom, st.healKeep]), [
-      row("Cây Linh điền", `<select data-x="herb">${opt(ch.herbs, st.herb, [{ id: "auto", name: "Tự động theo nhu cầu (nên dùng)" }])}</select>`),
+      row("Cây Linh điền", `<select data-x="herb">${opt(ch.herbs, st.herb, [{ id: "auto", name: "Tự động theo nhu cầu" }])}</select>`),
       row("Đan luyện", `<select data-x="pill">${opt(ch.pills, st.pill)}</select>`),
       row("Nơi tầm bảo", `<select data-x="place">${opt(ch.places, st.place)}</select>`),
       row("Yêu thú săn", `<select data-x="beast">${opt(ch.beasts || [], st.beast, [{ id: "auto", name: "Tự động (mạnh nhất)" }])}</select>`),
-      row("Hồi Xuân Đan cho boss", `<select data-heal="1">${[[0, "Tắt (không luyện, không tự uống)"], [3, "Giữ 3 viên"], [6, "Giữ 6 viên"], [10, "Giữ 10 viên"], [15, "Giữ 15 viên"]].map(([v, l]) => `<option value="${v}" ${v === st.healKeep ? "selected" : ""}>${l}</option>`).join("")}</select>`),
-      row("Giờ săn", `<select data-hour="1">${Array.from({ length: 24 }, (_, h) => `<option value="${h}" ${h === st.huntFrom ? "selected" : ""}>${String(h).padStart(2, "0")}:00–${String(h).padStart(2, "0")}:59</option>`).join("")}</select>`),
+      row("Giờ săn", `<select data-hour="1">${Array.from({ length: 24 }, (_, h) => `<option value="${h}" ${h === st.huntFrom ? "selected" : ""}>${String(h).padStart(2, "0")}:00</option>`).join("")}</select>`),
+      row("Hồi Xuân Đan cho boss", `<select data-heal="1">${[[0, "Tắt"], [3, "Giữ 3 viên"], [6, "Giữ 6 viên"], [10, "Giữ 10 viên"], [15, "Giữ 15 viên"]].map(([v, l]) => `<option value="${v}" ${v === st.healKeep ? "selected" : ""}>${l}</option>`).join("")}</select>`),
     ].join(""));
 
     // ---- Hạ Giới ----
-    const L = st.lower, lo = s.lower, lc = ch.lower || {};
+    const LS = st.lower, lo = s.lower, lc = ch.lower || {};
+    badge("#lowerBadge", LS.enabled ? "● Bật" : "Tắt", LS.enabled ? "ok" : "");
     $("#lStats").innerHTML = lo ? [
-      stat("Cấp · Xu", `${lo.level} · ${lo.coins.toLocaleString("vi")}`),
-      stat("Ruộng", lo.field), stat("Chuồng", lo.animals), stat("Xưởng", lo.machines),
-      stat("Khám phá", esc(lo.trips || "–")), stat("Giếng", lo.well),
-    ].join("") : stat("Trạng thái", "Chưa chạy lượt nào");
-    once("#lTasks", JSON.stringify(L.tasks), Object.entries(S.lowerTasks).map(([k, l]) => sw(l, `data-ltask="${k}"`, L.tasks[k])).join(""));
+      mini("Cấp · Xu", `${lo.level} · ${fmt(lo.coins)}`),
+      mini("🌾 Ruộng", esc(lo.field)), mini("🐄 Chuồng", esc(lo.animals)),
+      mini("🏭 Xưởng", esc(lo.machines)), mini("💧 Giếng", esc(lo.well)), mini("🧭 Khám phá", esc(lo.trips || "–")),
+    ].join("") : mini("Trạng thái", "Chưa chạy");
+    once("#lTasks", JSON.stringify(LS.tasks), Object.entries(S.lowerTasks).map(([k, l]) =>
+      `<label class="tile" title="${esc(l)}"><input type="checkbox" data-ltask="${k}" ${LS.tasks[k] ? "checked" : ""}><i>${LICON[k] || "•"}</i><b>${esc(l.split(" (")[0].replace(/^Chăm ruộng & hoa$/, "Chăm sóc"))}</b></label>`).join(""));
     if (lc.crops) {
       const tk = lc.trayKinds || {};
-      once("#lChoices", JSON.stringify([L.crop, L.flower, L.fish, L.trayKinds, L.places]), [
-        row("Ruộng", `<select data-l="crop">${opt(lc.crops, L.crop, [AUTO])}</select>`),
-        row("Hoa", `<select data-l="flower">${opt(lc.flowers, L.flower, [AUTO])}</select>`),
-        row("Ao", `<select data-l="fish">${opt(lc.fish, L.fish, [AUTO])}</select>`),
-        row("Vườn thuốc", `<select data-tk="herb">${opt(tk.herb || [], L.trayKinds.herb, [AUTO, OFF])}</select>`),
-        row("Rừng", `<select data-tk="forest">${opt(tk.forest || [], L.trayKinds.forest, [AUTO, OFF])}</select>`),
-        row("Nhà nấm", `<select data-tk="shroom">${opt(tk.shroom || [], L.trayKinds.shroom, [AUTO, OFF])}</select>`),
-        row("Ấp thần thú", `<select data-tk="legend">${opt(tk.legend || [], L.trayKinds.legend, [{ id: "off", name: "Không ấp" }])}</select>`),
-        ...[0, 1, 2].map((i) => row(`Khám phá ${i + 1}`, `<select data-place="${i}">${opt(lc.places, L.places[i] ?? "", [{ id: "", name: "—" }])}</select>`)),
+      once("#lChoices", JSON.stringify([LS.crop, LS.flower, LS.fish, LS.trayKinds, LS.places]), [
+        row("Ruộng", `<select data-l="crop">${opt(lc.crops, LS.crop, [AUTO])}</select>`),
+        row("Hoa", `<select data-l="flower">${opt(lc.flowers, LS.flower, [AUTO])}</select>`),
+        row("Ao", `<select data-l="fish">${opt(lc.fish, LS.fish, [AUTO])}</select>`),
+        row("Vườn thuốc", `<select data-tk="herb">${opt(tk.herb || [], LS.trayKinds.herb, [AUTO, OFF])}</select>`),
+        row("Rừng", `<select data-tk="forest">${opt(tk.forest || [], LS.trayKinds.forest, [AUTO, OFF])}</select>`),
+        row("Nhà nấm", `<select data-tk="shroom">${opt(tk.shroom || [], LS.trayKinds.shroom, [AUTO, OFF])}</select>`),
+        row("Ấp thần thú", `<select data-tk="legend">${opt(tk.legend || [], LS.trayKinds.legend, [{ id: "off", name: "Không ấp" }])}</select>`),
+        ...[0, 1, 2].map((i) => row(`Khám phá ${i + 1}`, `<select data-place="${i}">${opt(lc.places, LS.places[i] ?? "", [{ id: "", name: "—" }])}</select>`)),
       ].join(""));
       once("#lMachines", JSON.stringify(lc.machines.map((m) => m.value)),
-        `<p class="muted">Tự động = món đủ nguyên liệu mà kho đang ít nhất.</p>` +
         lc.machines.map((m) => row(esc(m.name), `<select data-machine="${m.kind}">${opt(m.recipes, m.value, [AUTO, OFF])}</select>`)).join(""));
     }
-
   }
 
   async function refresh() {
@@ -527,6 +546,7 @@
   $("#pause").onclick = () => save({ paused: !S.settings.paused });
   $("#dry").onclick = () => {
     if (S.settings.dryRun && !confirm("Bật LÀM THẬT? Bot sẽ thao tác thật trong game.")) return;
+    if (!S.settings.dryRun && !confirm("Chuyển sang CHỈ ĐỌC? Bot sẽ ngừng thao tác thật.")) return;
     save({ dryRun: !S.settings.dryRun });
   };
   $("#run").onclick = async () => { await post("/run"); toast("Đang chạy 1 lượt…"); setTimeout(refresh, 4000); };
@@ -548,6 +568,7 @@
     const t = e.target, d = t.dataset;
     if (t.id === "xianOn") return save({ xianEnabled: t.checked });
     if (t.id === "lowerOn") return save({ lower: { enabled: t.checked } });
+    if (d.always) return save(t.checked ? { siegeFrom: 0, siegeTo: 24 } : { siegeFrom: 5, siegeTo: 24 });
     if (d.xtask) return save({ tasks: { [d.xtask]: t.checked } });
     if (d.hour) return save({ huntFrom: Number(t.value) });
     if (d.arena) return save({ arenaAt: Number(t.value) });
