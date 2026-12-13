@@ -20,6 +20,7 @@ export const LOWER_TASKS = {
   explore: "Khám phá (nhận + đi tiếp)",
   diner: "Quán ăn (phục vụ khách đủ món)",
   orders: "Dân làng (giao đơn hàng đủ đồ)",
+  claims: "Nhận thưởng (điểm danh, nhiệm vụ ngày + mở hộp, thành tựu, mùa giải)",
 };
 
 // Xưởng mặc định TẮT (tốn đồ quý), giống script cũ
@@ -108,7 +109,14 @@ export function createLower({ api, act, log, settings }) {
     if (crops.length) remembered.crop = mostCommon(crops);
     const ripe = me.plots.filter((p) => p && plotKind(p) === "ripe").length;
     if (ripe) await doAct({ type: "harvestAll" }, `Ruộng: thu hết ${ripe} ô`);
-    const empty = me.plots.filter((p) => !p).length;
+    let empty = me.plots.filter((p) => !p).length;
+    if (!empty) return;
+    // Thức ăn chuồng (user 13/12/2026): cây nào kho + đang trồng < 2 ngày ăn của cả chuồng -> gieo đủ ô cho cây đó trước
+    for (const [c, plots] of feedPlan(empty)) {
+      const idx = me.plots.map((p, i) => (p ? -1 : i)).filter((i) => i >= 0).slice(0, plots);
+      for (const plot of idx) await doAct({ type: "plant", plot, crop: c }, `Ruộng: gieo ô ${plot + 1} ${itemName(c)} (thức ăn chuồng đang thiếu)`);
+    }
+    empty = me.plots.filter((p) => !p).length;
     if (!empty) return;
     const crop = L().crop === "auto" ? remembered.crop : L().crop;
     const def = crop && C.CROPS[crop];
@@ -116,6 +124,31 @@ export function createLower({ api, act, log, settings }) {
     if (me.level < (def.level || 0)) return log(`[HẠ GIỚI] Ruộng: ${itemName(crop)} cần cấp ${def.level}.`);
     if (me.coins < def.seed * empty) return log(`[HẠ GIỚI] Ruộng: thiếu xu gieo ${empty} ô ${itemName(crop)}.`);
     await doAct({ type: "plantAll", crop }, `Ruộng: gieo hết ${empty} ô ${itemName(crop)}`);
+  }
+
+  /** [[cây, số ô]] cần gieo thêm để đủ 2 ngày thức ăn cho chuồng (chỉ cây trồng ở Ruộng, đủ cấp, đủ xu) */
+  function feedPlan(empty) {
+    const perDay = {};
+    for (const a of me.animals.filter(Boolean)) {
+      const A = C.ANIMALS[a.kind];
+      if (!A?.feed) continue;
+      for (const [item, n] of Object.entries(A.feed)) perDay[item] = (perDay[item] || 0) + (n * 86400) / (A.time || 86400);
+    }
+    const out = [];
+    let coins = me.coins;
+    for (const [c, day] of Object.entries(perDay).sort((a, b) => b[1] - a[1])) {
+      const def = C.CROPS[c];
+      if (!def || me.level < (def.level || 0)) continue;
+      const growing = me.plots.filter((p) => p && p.crop === c).length * (def.yield || 1);
+      const lack = Math.ceil(2 * day) - (me.barn[c] || 0) - growing;
+      if (lack <= 0) continue;
+      const plots = Math.min(empty, Math.ceil(lack / (def.yield || 1)), Math.floor(coins / (def.seed || 1)));
+      if (plots <= 0) continue;
+      out.push([c, plots]);
+      empty -= plots;
+      coins -= plots * (def.seed || 0);
+    }
+    return out;
   }
 
   async function flowers() {
@@ -171,7 +204,19 @@ export function createLower({ api, act, log, settings }) {
       else log(`[HẠ GIỚI] Chuồng: ${sick} con ốm nhưng hết thuốc thú y.`);
     }
     const idle = me.animals.filter((a) => a && a.readyAt == null && grown(a) && !a.sick);
-    if (idle.some((a) => !a.ate)) await doAct({ type: "feedAll" }, `Chuồng: cho ăn ${idle.filter((a) => !a.ate).length} con`);
+    const hungry = idle.filter((a) => !a.ate);
+    if (hungry.length) {
+      const fed = hungry.every((a) => has(C.ANIMALS[a.kind]?.feed)) && (await doAct({ type: "feedAll" }, `Chuồng: cho ăn ${hungry.length} con`));
+      if (!fed) {
+        // Thiếu thức ăn cho vài con -> vẫn cho các con còn đủ thức ăn ăn (trước đây cả chuồng đứng chờ)
+        for (const [slot, a] of me.animals.entries()) {
+          if (!a || a.ate || a.sick || a.readyAt != null || !grown(a)) continue;
+          const feed = C.ANIMALS[a.kind]?.feed;
+          if (has(feed)) await doAct({ type: "feed", slot }, `Chuồng: cho ${C.ANIMALS[a.kind]?.name ?? a.kind} ăn`);
+          else log(`[HẠ GIỚI] Chuồng: ${C.ANIMALS[a.kind]?.name ?? a.kind} đói — thiếu ${Object.entries(feed || {}).map(([id, n]) => `${itemName(id)} ${me.barn[id] || 0}/${n}`).join(", ")} (Ruộng sẽ tự gieo thêm).`);
+        }
+      }
+    }
     const thirsty = me.animals.filter((a) => a && a.readyAt == null && grown(a) && !a.sick && !a.drank).length;
     if (thirsty) await doAct({ type: "drinkAll" }, `Chuồng: cho uống ${thirsty} con`);
   }
@@ -260,6 +305,31 @@ export function createLower({ api, act, log, settings }) {
     }
   }
 
+  /** Nhận thưởng: điểm danh, nhiệm vụ ngày (+ mở hộp khu khi xong hết), thành tựu, bậc mùa giải */
+  async function claims() {
+    if (me.checkin && !me.checkin.claimed) await doAct({ type: "checkin" }, `Điểm danh (+${me.checkin.reward} xu)`);
+    for (const [area, A] of Object.entries(me.quests?.areas || {})) {
+      if (A.boxed || !A.list?.length) continue;
+      for (const q of A.list) {
+        if (!q.done && q.have >= q.goal) await doAct({ type: "claimQuest", quest: q.i }, `Nhiệm vụ ${C.QUESTS?.areas?.[area]?.name ?? area}: nhận "${(C.QUESTS?.list?.[q.id]?.text ?? q.id).replace("{n}", q.goal)}" (+${q.coins} xu)`);
+      }
+      const now2 = me.quests?.areas?.[area];
+      if (now2 && !now2.boxed && now2.list.length && now2.list.every((q) => q.done)) {
+        await doAct({ type: "claimQuestBonus", area }, `Nhiệm vụ ${C.QUESTS?.areas?.[area]?.name ?? area}: mở hộp thưởng (+${me.quests.bonus?.coins} xu)`);
+      }
+    }
+    for (const [id, a] of Object.entries(C.ACHIEVEMENTS || {})) {
+      if (me.claimed?.includes(id)) continue;
+      const have = a.stat === "level" ? me.level : me.stats?.[a.stat] || 0;
+      if (have >= a.goal) await doAct({ type: "claimAchievement", id }, `Thành tựu "${a.name}" (+${a.reward} xu)`);
+    }
+    const P = C.PASS;
+    if (P && me.pass) {
+      const tier = Math.min(Math.floor(me.pass.pts / P.ptsPerTier), P.tiers);
+      for (let t = 1; t <= tier; t += 1) if (!me.pass.claimed.includes(t)) await doAct({ type: "claimPass", tier: t }, `Mùa giải: nhận bậc ${t}`);
+    }
+  }
+
   const RUN = {
     care, field, flowers, bees, trees, pond, ranch, workshop,
     silk: () => tray("silk"),
@@ -271,7 +341,7 @@ export function createLower({ api, act, log, settings }) {
       // Thần thú: luôn cho ăn + thu; chỉ ấp mới khi đã chọn loài
       await tray("legend");
     },
-    explore, diner, orders,
+    explore, diner, orders, claims,
   };
 
   async function round() {
