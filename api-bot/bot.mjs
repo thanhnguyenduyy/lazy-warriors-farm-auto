@@ -418,6 +418,8 @@ function busyWindows(start) {
   }
   return out;
 }
+// Thời gian rèn: bậc 0 theo ô (vũ khí 3 giờ, giáp 2 giờ…); bậc cao (từ bậc 1) dùng forgeTime.high (4 giờ) — đo thật 13/12/2026
+const forgeDur = (g) => ((g.tier >= 1 && X().forgeTime.high) || X().forgeTime[g.slot] || X().forgeTime.armor) * 1000;
 const forgeOwned = (x, id) => (ROLLED_SLOTS.includes(X().gear[id]?.slot) ? (x.arms || []).some((a) => a.id === id) : (x.gear || []).includes(id));
 function forgeNext(x, now) {
   for (const k of Object.keys(forgeNote)) if (k !== "__wait") delete forgeNote[k]; // ghi lại lý do theo kho hiện tại
@@ -436,7 +438,7 @@ function forgeNext(x, now) {
       continue;
     }
     if (t?.worn) {
-      const dur = (X().forgeTime[g.slot] ?? X().forgeTime.armor) * 1000;
+      const dur = forgeDur(g);
       const clash = busyWindows(now).find(([a, b]) => now < b && now + dur > a);
       if (clash) return { id, g, t, wait: `${g.name}: phôi ${t.base} đang dùng, rèn bây giờ trùng ${clash[2]} — chờ` };
     }
@@ -728,7 +730,7 @@ function armScores(x, foeEls = []) {
   const measured = armStats?.list?.filter((m) => owned.some((a) => a.u === m.u));
   const rows = measured?.length === owned.length && owned.length
     ? measured.map((m) => ({ ...m, base: m.atk * (1 + m.crit * (critMul - 1)) }))
-    : owned.map((a) => ({ u: a.u, id: a.id, el: X().gear[a.id]?.el, base: (a.dmg || 1) * (1 + 0.05 * (x.enh?.[a.id] || 0)) * (1 + (a.crit || 0) * (critMul - 1)) })); // chưa đo: ước lượng
+    : owned.map((a) => ({ u: a.u, id: a.id, el: X().gear[a.id]?.el, base: (X().gear[a.id]?.stats?.atk || 48) * (a.dmg || 1) * (1 + 0.05 * (x.enh?.[a.id] || 0)) * (1 + (a.crit || 0) * (critMul - 1)) })); // chưa đo: ước lượng (tính cả Công gốc: bậc 1 = 240, bậc 0 = 48)
   const els = foeEls.length ? foeEls : [null];
   return rows.map((r) => ({ ...r, score: els.reduce((sum, el) => sum + r.base * elemFactor(r.el, el), 0) / els.length })).sort((a, b) => b.score - a.score);
 }
