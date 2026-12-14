@@ -42,7 +42,7 @@ const settings = {
   paused: false,
   herb: conf("XIAN_HERB", "auto"), // auto = trồng theo nhu cầu (doField); hoặc id cây cố định
   herbTargets: { thanh_tam: 20, xich_qua: 12, ngoc_lo: 10, linh_truc: 30 }, // mức giữ trong kho (cây nguyên liệu của đan luyện tự tính = 1 ngày lò)
-  pill: conf("XIAN_PILL", "tu_khi"), // Tụ Khí Đan
+  pill: conf("XIAN_PILL", "truc_co"), // Trúc Cơ Đan (thiếu Huyết Sâm thì doFurnace luyện tạm đan khác)
   place: conf("XIAN_PLACE", "linh_son"), // Linh Sơn
   tasks: {
     collect: on("TASK_COLLECT"), // Thu tu vi
@@ -59,7 +59,7 @@ const settings = {
     steal: on("TASK_STEAL", false), // Tự động TRỘM ở động phủ đang mở — mặc định TẮT
     arena: on("TASK_ARENA"), // Luận kiếm: tối Chủ nhật tự đánh hết lượt để lên hạng (quà tuần chốt cuối CN) + thứ Hai nhận quà
   },
-  healKeep: Number(conf("BOSS_HEAL_KEEP", 6)), // LUYỆN bù để giữ sẵn N viên Hồi Xuân Đan cho boss (0 = không luyện)
+  healKeep: Number(conf("BOSS_HEAL_KEEP", 0)), // LUYỆN bù để giữ sẵn N viên Hồi Xuân Đan cho boss (0 = không luyện)
   healDrink: on("BOSS_HEAL_DRINK"), // Boss Tiên giới: bật "Tự uống" — có viên nào uống viên đó, hết thì thôi
   siegeMode: conf("SIEGE_MODE", "two"), // two = tối đa 2 đòn (có phù thì 2 đòn có phù) · fixed = độ bền ≤ siegeMaxHp
   siegeTalisman: on("SIEGE_TALISMAN", true), // đốt Phá Trận Phù cho trận cần phù mới 2 đòn
