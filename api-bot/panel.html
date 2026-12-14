@@ -487,7 +487,7 @@
     const bossRow = (ic, nm, bb, on, extra) => !bb ? `<div class="boss"><div class="top"><b>${ic} ${nm}</b><span class="pill">Chưa có</span></div></div>` :
       `<div class="boss"><div class="top"><b>${ic} ${nm} ${hm(bb.from)}</b><span class="pill ${on ? pcls[bb.phase] || "" : ""}">${on ? phase[bb.phase] || bb.phase : "Bot tắt"}</span></div>` +
       `${prog(bb.hp || 0, bb.max || 0, "red")}<div class="meta"><span>Máu ${fmt(bb.hp)} / ${fmt(bb.max)} · ${bb.el ? `hệ ${EL[bb.el] || esc(bb.el)}` : "hệ bí mật"}</span><span>Bạn ${fmt(bb.mine?.d)} · hạng ${bb.mine?.rank ?? "–"}</span></div>${extra ? `<div class="meta"><span>${extra}</span></div>` : ""}</div>`;
-    $("#bosses").innerHTML = bossRow("🐉", "Boss Tiên giới", s.boss, st.tasks.boss, `Hồi Xuân ${x?.healPills ?? "–"} viên · ${st.healKeep ? `tự uống, giữ ${st.healKeep}` : "không uống"}`) + bossRow("🏯", "Boss tông", s.sboss, st.tasks.sboss, "Không uống đan");
+    $("#bosses").innerHTML = bossRow("🐉", "Boss Tiên giới", s.boss, st.tasks.boss, `Hồi Xuân ${x?.healPills ?? "–"} viên · ${st.healDrink ? "tự uống" : "không uống"} · ${st.healKeep ? `luyện giữ ${st.healKeep}` : "không luyện"}`) + bossRow("🏯", "Boss tông", s.sboss, st.tasks.sboss, "Không uống đan");
 
     const sg = s.siege || {};
     const dmg = x?.siegeDmg || 0, dmgP = Math.round(dmg * 1.5);
@@ -565,13 +565,14 @@
 
     // ---- Tùy chọn Tiên giới ----
     once("#xTasks", JSON.stringify(st.tasks), Object.entries(XTASKS).map(([k, l]) => sw(l, `data-xtask="${k}"`, st.tasks[k])).join(""));
-    if (ch.herbs) once("#xChoices", JSON.stringify([st.herb, st.pill, st.place, st.beast, st.huntFrom, st.healKeep]), [
+    if (ch.herbs) once("#xChoices", JSON.stringify([st.herb, st.pill, st.place, st.beast, st.huntFrom, st.healKeep, st.healDrink]), [
       row("Cây Linh điền", `<select data-x="herb">${opt(ch.herbs, st.herb, [{ id: "auto", name: "Tự động theo nhu cầu" }])}</select>`),
       row("Đan luyện", `<select data-x="pill">${opt(ch.pills, st.pill)}</select>`),
       row("Nơi tầm bảo", `<select data-x="place">${opt(ch.places, st.place)}</select>`),
       row("Yêu thú săn", `<select data-x="beast">${opt(ch.beasts || [], st.beast, [{ id: "auto", name: "Tự động (mạnh nhất)" }])}</select>`),
       row("Giờ săn", `<select data-hour="1">${Array.from({ length: 24 }, (_, h) => `<option value="${h}" ${h === st.huntFrom ? "selected" : ""}>${String(h).padStart(2, "0")}:00</option>`).join("")}</select>`),
-      row("Hồi Xuân Đan cho boss", `<select data-heal="1">${[[0, "Tắt"], [3, "Giữ 3 viên"], [6, "Giữ 6 viên"], [10, "Giữ 10 viên"], [15, "Giữ 15 viên"]].map(([v, l]) => `<option value="${v}" ${v === st.healKeep ? "selected" : ""}>${l}</option>`).join("")}</select>`),
+      row("Uống Hồi Xuân Đan khi đánh boss", `<select data-drink="1"><option value="1" ${st.healDrink ? "selected" : ""}>Có thì uống</option><option value="0" ${st.healDrink ? "" : "selected"}>Không uống</option></select>`),
+      row("Luyện Hồi Xuân Đan", `<select data-heal="1">${[[0, "Không luyện"], [3, "Giữ 3 viên"], [6, "Giữ 6 viên"], [10, "Giữ 10 viên"], [15, "Giữ 15 viên"]].map(([v, l]) => `<option value="${v}" ${v === st.healKeep ? "selected" : ""}>${l}</option>`).join("")}</select>`),
     ].join(""));
 
     // ---- Hạ Giới ----
@@ -649,6 +650,7 @@
     if (d.ftemper) return save({ forgeTemper: t.checked });
     if (d.fq) { const q = (S.settings.forgeQueue || []).filter((id) => id !== d.fq); if (t.checked) q.push(d.fq); return save({ forgeQueue: q }); }
     if (d.heal) return save({ healKeep: Number(t.value) });
+    if (d.drink) return save({ healDrink: t.value === "1" });
     if (d.siege) return save({ [d.siege]: Number(t.value) });
     if (d.swin) return save(t.value === "always" ? { siegeFrom: 0, siegeTo: 24 } : { siegeFrom: 5, siegeTo: 24 });
     if (d.smode) return save({ siegeMode: t.value });

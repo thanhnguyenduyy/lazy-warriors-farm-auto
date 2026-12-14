@@ -59,7 +59,8 @@ const settings = {
     steal: on("TASK_STEAL", false), // Tự động TRỘM ở động phủ đang mở — mặc định TẮT
     arena: on("TASK_ARENA"), // Luận kiếm: tối Chủ nhật tự đánh hết lượt để lên hạng (quà tuần chốt cuối CN) + thứ Hai nhận quà
   },
-  healKeep: Number(conf("BOSS_HEAL_KEEP", 6)), // giữ sẵn N viên Hồi Xuân Đan cho boss + bật "Tự uống" (0 = tắt)
+  healKeep: Number(conf("BOSS_HEAL_KEEP", 6)), // LUYỆN bù để giữ sẵn N viên Hồi Xuân Đan cho boss (0 = không luyện)
+  healDrink: on("BOSS_HEAL_DRINK"), // Boss Tiên giới: bật "Tự uống" — có viên nào uống viên đó, hết thì thôi
   siegeMode: conf("SIEGE_MODE", "two"), // two = tối đa 2 đòn (có phù thì 2 đòn có phù) · fixed = độ bền ≤ siegeMaxHp
   siegeTalisman: on("SIEGE_TALISMAN", true), // đốt Phá Trận Phù cho trận cần phù mới 2 đòn
   siegeEvery: Number(conf("SIEGE_EVERY_SEC", 30)), // quét toàn bộ mỗi N giây (chat: ~10 giây)
@@ -780,7 +781,7 @@ async function prepBoss(kind, day) {
   try {
     const { x } = await getState();
     await wieldBest(x, [], F.tag, "Chuẩn bị (chưa lộ hệ) — vũ khí mạnh nhất");
-    const want = F.heal && settings.healKeep > 0;
+    const want = F.heal && settings.healDrink;
     if (Boolean(x.bossAuto) !== want) {
       await act({ type: "xianBossAuto", on: want }, `${F.tag} ${want ? "Bật" : "Tắt"} Tự uống Hồi Xuân Đan (đang có ${pillCount(x, HEAL_PILL)} viên)`);
     } else log(`${F.tag} Tự uống Hồi Xuân Đan: ${want ? `BẬT (có ${pillCount(x, HEAL_PILL)} viên)` : "TẮT"}.`);
@@ -854,7 +855,7 @@ async function bossFight(kind = "boss", seen = null) {
 
   if (bossPrep[kind] !== boss.day) try {
     const { x } = await getState();
-    const want = F.heal && settings.healKeep > 0;
+    const want = F.heal && settings.healDrink;
     if (Boolean(x.bossAuto) !== want) {
       await act({ type: "xianBossAuto", on: want }, `${F.tag} ${want ? "Bật" : "Tắt"} Tự uống Hồi Xuân Đan (đang có ${pillCount(x, HEAL_PILL)} viên)`);
     } else if (want) log(`${F.tag} Tự uống Hồi Xuân Đan: BẬT (có ${pillCount(x, HEAL_PILL)} viên).`);
@@ -1284,6 +1285,7 @@ async function startPanel() {
           if (Number.isInteger(body.siegeFrom) && body.siegeFrom >= 0 && body.siegeFrom <= 23) settings.siegeFrom = body.siegeFrom;
           if (Number.isInteger(body.siegeTo) && body.siegeTo >= 1 && body.siegeTo <= 24) settings.siegeTo = body.siegeTo;
           if (Number.isInteger(body.healKeep) && body.healKeep >= 0 && body.healKeep <= 30) settings.healKeep = body.healKeep;
+          if (typeof body.healDrink === "boolean") settings.healDrink = body.healDrink;
           if ([23 * 60 + 30, 23 * 60 + 40, 23 * 60 + 45].includes(body.arenaAt)) settings.arenaAt = body.arenaAt;
           if ([0, 1, 2].includes(body.arenaReserve)) settings.arenaReserve = body.arenaReserve;
           if (Number.isInteger(body.huntFrom) && body.huntFrom >= 0 && body.huntFrom <= 23) settings.huntFrom = body.huntFrom;
