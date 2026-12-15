@@ -20,7 +20,6 @@ export const LOWER_TASKS = {
   explore: "Khám phá (nhận + đi tiếp)",
   diner: "Quán ăn (phục vụ khách đủ món)",
   orders: "Dân làng (giao đơn hàng đủ đồ)",
-  sell: "Bán hàng dư (không bán nguyên liệu máy / chuồng / khay đang dùng, giữ đồ cho đơn hàng + khách)",
   claims: "Nhận thưởng (điểm danh, nhiệm vụ ngày + mở hộp, thành tựu, mùa giải)",
 };
 
@@ -34,8 +33,6 @@ export function defaultLowerSettings() {
       Object.keys(LOWER_TASKS).map((k) => [k, !["shroom", "orders"].includes(k)]),
     ),
     crop: "auto", // auto = gieo cây đang thiếu (xưởng, chuồng, khay cần) trước, còn lại gieo cây lời nhất mỗi giờ
-    sell: "preview", // bán hàng dư: "preview" = chỉ ghi Nhật ký (chưa bán) · "on" = bán thật · "off" = không
-    sellKeep: 20, // mỗi loại bán được vẫn giữ N món (khách quán ăn, đơn hàng mới)
     flower: "auto",
     fish: "auto",
     trayKinds: { herb: "auto", forest: "auto", shroom: "auto", legend: "off" }, // legend "off" = không ấp thần thú mới
@@ -59,11 +56,9 @@ export function createLower({ api, act, log, settings }) {
     return Object.entries(count).sort((a, b) => b[1] - a[1])[0]?.[0] ?? null;
   };
 
-  // ---------- Giá trị & nhu cầu (user 15/12/2026: tự động kiếm xu) ----------
-  // Giá bán 1 món = giá gốc × priceMul (đã gồm kỹ năng + giá chợ hôm nay); skillMul = phần kỹ năng (bỏ giá chợ)
-  const value = (id, n = 1) => (C.ITEMS[id]?.price || 0) * n * (me.priceMul?.[id] ?? 1);
+  // ---------- Nhu cầu cây trồng (user 15/12/2026: ruộng gieo theo nhu cầu) ----------
+  // skillMul = phần giá bán do kỹ năng (priceMul đã gồm kỹ năng + giá chợ hôm nay)
   const skillMul = (id) => (me.priceMul?.[id] ?? 1) / (me.market?.[id] ?? 1);
-  const KEEP_GROUP = new Set(["wood", "stone", "ore", "gem", "pearl", "hardwood", "crystal", "fertilizer"]); // vật liệu + phân bón: không bán
   const machineChoice = (kind) => L().machines[kind] ?? (MACHINES_OFF.includes(kind) ? "off" : "auto");
   const recipeOpen = (r) => C.RECIPES[r] && me.level >= (C.RECIPES[r].level || 0);
   /** Món -> số lượng cần dùng trong 2 ngày (xưởng đang bật, thức ăn chuồng, khay đang bật, đơn hàng + khách quán ăn đang chờ) */
@@ -373,43 +368,6 @@ export function createLower({ api, act, log, settings }) {
     }
   }
 
-  /** Bán hàng dư (user 15/12/2026: đơn giản, không làm máy dừng / khách, đơn hàng thiếu đồ).
-   *  KHÔNG bán: nguyên liệu của máy đang bật, thức ăn chuồng, đồ khay đang bật; vật liệu, phân bón, thuốc; đồ quý (≥ 5.000 xu/món).
-   *  Món còn lại: giữ sellKeep món (+ số đơn hàng / khách đang chờ), bán phần dư. Mỗi 30 phút 1 lần, tổng ≥ 500 xu. */
-  let sellAt = 0;
-  let sellNote = "";
-  async function sell() {
-    const mode = L().sell || "off";
-    if (mode === "off" || now - sellAt < 30 * 60_000) return;
-    sellAt = now;
-    const need = demand();
-    const keep = Number.isInteger(L().sellKeep) ? L().sellKeep : 20;
-    const asked = {}; // đơn hàng + khách quán ăn đang chờ
-    for (const o of (me.orders || []).filter((o) => o && !o.done)) for (const [id, q] of Object.entries(o.need)) asked[id] = (asked[id] || 0) + q;
-    for (const g of me.diner?.guests || []) for (const [id, q] of Object.entries(g?.want || {})) asked[id] = (asked[id] || 0) + q;
-    const items = {};
-    let total = 0;
-    for (const [id, n] of Object.entries(me.barn)) {
-      if (!(n > 0) || !C.ITEMS[id] || KEEP_GROUP.has(id) || C.MEDS?.[id]) continue;
-      if (value(id) >= 5000) continue; // đồ quý (vd Hoàn Long Đan): tự quyết
-      if ((need[id] || 0) > (asked[id] || 0)) continue; // nguyên liệu máy / chuồng / khay đang dùng: không bán
-      const surplus = n - keep - (asked[id] || 0);
-      if (surplus <= 0) continue;
-      items[id] = surplus;
-      total += value(id, surplus);
-    }
-    const list = Object.entries(items).sort((a, b) => value(b[0], b[1]) - value(a[0], a[1]));
-    if (total < 500) return void (sellNote = "");
-    const text = `${list.length} loại · ~${Math.round(total).toLocaleString("vi")} xu: ${list.slice(0, 12).map(([id, q]) => `${itemName(id)} ×${q}`).join(", ")}${list.length > 12 ? "…" : ""}`;
-    if (mode !== "on") {
-      if (text !== sellNote) log(`[HẠ GIỚI] [CHẠY THỬ — CHƯA BÁN] Sẽ bán ${text}`);
-      sellNote = text;
-      return;
-    }
-    sellNote = "";
-    await doAct({ type: "sellMany", items }, `Bán hàng dư ${text}`);
-  }
-
   const RUN = {
     care, field, flowers, bees, trees, pond, ranch, workshop,
     silk: () => tray("silk"),
@@ -421,7 +379,7 @@ export function createLower({ api, act, log, settings }) {
       // Thần thú: luôn cho ăn + thu; chỉ ấp mới khi đã chọn loài
       await tray("legend");
     },
-    explore, diner, orders, sell, claims,
+    explore, diner, orders, claims,
   };
 
   async function round() {
