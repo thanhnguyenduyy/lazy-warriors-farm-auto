@@ -589,10 +589,9 @@
       `<label class="tile" title="${esc(l)}"><input type="checkbox" data-ltask="${k}" ${LS.tasks[k] ? "checked" : ""}><i>${LICON[k] || "•"}</i><b>${esc(l.split(" (")[0].replace(/^Chăm ruộng & hoa$/, "Chăm sóc"))}</b></label>`).join(""));
     if (lc.crops) {
       const tk = lc.trayKinds || {};
-      once("#lChoices", JSON.stringify([LS.crop, LS.flower, LS.fish, LS.trayKinds, LS.places, LS.sell, LS.sellMinMarket, LS.sellKeep]), [
+      once("#lChoices", JSON.stringify([LS.crop, LS.flower, LS.fish, LS.trayKinds, LS.places, LS.sell, LS.sellKeep]), [
         row("Bán hàng dư", `<select data-lsell="sell">${[["preview", "Chạy thử (chỉ ghi Nhật ký)"], ["on", "Bán thật"], ["off", "Không bán"]].map(([v, l]) => `<option value="${v}" ${v === (LS.sell || "off") ? "selected" : ""}>${l}</option>`).join("")}</select>`),
-        row("Bán nông sản khi giá chợ", `<select data-lsell="sellMinMarket">${[[1, "≥ ×1,0"], [1.1, "≥ ×1,1"], [1.2, "≥ ×1,2"]].map(([v, l]) => `<option value="${v}" ${v === (LS.sellMinMarket ?? 1.1) ? "selected" : ""}>${l}</option>`).join("")}</select>`),
-        row("Giữ thêm mỗi loại", `<select data-lsell="sellKeep">${[0, 5, 20].map((v) => `<option value="${v}" ${v === (LS.sellKeep ?? 5) ? "selected" : ""}>${v} món</option>`).join("")}</select>`),
+        row("Giữ thêm mỗi loại", `<select data-lsell="sellKeep">${[5, 20, 50].map((v) => `<option value="${v}" ${v === (LS.sellKeep ?? 20) ? "selected" : ""}>${v} món</option>`).join("")}</select>`),
         row("Ruộng", `<select data-l="crop">${opt(lc.crops, LS.crop, [{ id: "auto", name: "Tự động (thiếu gì gieo nấy, còn lại cây lời nhất)" }])}</select>`),
         row("Hoa", `<select data-l="flower">${opt(lc.flowers, LS.flower, [AUTO])}</select>`),
         row("Ao", `<select data-l="fish">${opt(lc.fish, LS.fish, [AUTO])}</select>`),
