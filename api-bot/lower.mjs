@@ -20,6 +20,7 @@ export const LOWER_TASKS = {
   explore: "Khám phá (nhận + đi tiếp)",
   diner: "Quán ăn (phục vụ khách đủ món)",
   orders: "Dân làng (giao đơn hàng đủ đồ)",
+  sell: "Bán hàng dư (giữ đủ đồ cho xưởng, chuồng, khay, đơn hàng, quán ăn)",
   claims: "Nhận thưởng (điểm danh, nhiệm vụ ngày + mở hộp, thành tựu, mùa giải)",
 };
 
@@ -32,7 +33,10 @@ export function defaultLowerSettings() {
     tasks: Object.fromEntries(
       Object.keys(LOWER_TASKS).map((k) => [k, !["shroom", "orders"].includes(k)]),
     ),
-    crop: "auto", // auto = giữ loại đang trồng nhiều nhất
+    crop: "auto", // auto = gieo cây đang thiếu (xưởng, chuồng, khay cần) trước, còn lại gieo cây lời nhất mỗi giờ
+    sell: "preview", // bán hàng dư: "preview" = chỉ ghi Nhật ký (chưa bán) · "on" = bán thật · "off" = không
+    sellMinMarket: 1.1, // nông sản thô chỉ bán khi giá chợ hôm nay ≥ mức này (chợ ×0,8–×1,3)
+    sellKeep: 5, // mỗi loại giữ thêm N món ngoài phần cần dùng (khách quán ăn, đơn hàng mới)
     flower: "auto",
     fish: "auto",
     trayKinds: { herb: "auto", forest: "auto", shroom: "auto", legend: "off" }, // legend "off" = không ấp thần thú mới
@@ -55,6 +59,39 @@ export function createLower({ api, act, log, settings }) {
     for (const k of list) if (k) count[k] = (count[k] || 0) + 1;
     return Object.entries(count).sort((a, b) => b[1] - a[1])[0]?.[0] ?? null;
   };
+
+  // ---------- Giá trị & nhu cầu (user 15/12/2026: tự động kiếm xu) ----------
+  // Giá bán 1 món = giá gốc × priceMul (đã gồm kỹ năng + giá chợ hôm nay); skillMul = phần kỹ năng (bỏ giá chợ)
+  const value = (id, n = 1) => (C.ITEMS[id]?.price || 0) * n * (me.priceMul?.[id] ?? 1);
+  const skillMul = (id) => (me.priceMul?.[id] ?? 1) / (me.market?.[id] ?? 1);
+  const KEEP_GROUP = new Set(["wood", "stone", "ore", "gem", "pearl", "hardwood", "crystal", "fertilizer"]); // vật liệu + phân bón: không bán
+  const machineChoice = (kind) => L().machines[kind] ?? (MACHINES_OFF.includes(kind) ? "off" : "auto");
+  const recipeOpen = (r) => C.RECIPES[r] && me.level >= (C.RECIPES[r].level || 0);
+  /** Món -> số lượng cần dùng trong 2 ngày (xưởng đang bật, thức ăn chuồng, khay đang bật, đơn hàng + khách quán ăn đang chờ) */
+  function demand() {
+    const need = {};
+    const add = (id, n) => (need[id] = (need[id] || 0) + n);
+    const D = 2 * 86400;
+    for (const m of me.machines.filter(Boolean)) {
+      const choice = machineChoice(m.kind);
+      if (choice === "off") continue;
+      const list = choice === "auto" ? (C.MACHINES[m.kind]?.recipes || []).filter(recipeOpen) : [choice];
+      for (const r of list) for (const [id, n] of Object.entries(C.RECIPES[r]?.input || {})) add(id, (n * D) / (C.RECIPES[r].time || 86400) / list.length);
+    }
+    for (const a of me.animals.filter(Boolean)) {
+      const A = C.ANIMALS[a.kind];
+      for (const [id, n] of Object.entries(A?.feed || {})) add(id, (n * D) / (A.time || 86400));
+    }
+    for (const [zone, z] of Object.entries(C.TRAYS || {})) {
+      if (!L().tasks[zone] || me.level < (z.level || 0)) continue;
+      const cap = me.areas?.[z.area || zone]?.cap ?? 0;
+      const time = z.time || Math.min(...Object.values(z.kinds || {}).map((k) => k.time || 86400));
+      for (const part of [z.start?.items, z.mid?.items]) for (const [id, n] of Object.entries(part || {})) add(id, (n * cap * D) / time);
+    }
+    for (const o of (me.orders || []).filter((o) => o && !o.done)) for (const [id, n] of Object.entries(o.need)) add(id, n);
+    for (const g of me.diner?.guests || []) for (const [id, n] of Object.entries(g?.want || {})) add(id, n);
+    return need;
+  }
 
   async function refresh() {
     const data = await api("GET", "/api/farm");
@@ -111,14 +148,14 @@ export function createLower({ api, act, log, settings }) {
     if (ripe) await doAct({ type: "harvestAll" }, `Ruộng: thu hết ${ripe} ô`);
     let empty = me.plots.filter((p) => !p).length;
     if (!empty) return;
-    // Thức ăn chuồng (user 13/12/2026): cây nào kho + đang trồng < 2 ngày ăn của cả chuồng -> gieo đủ ô cho cây đó trước
+    // Cây đang thiếu (user 13/12 + 15/12/2026): kho + đang trồng < 2 ngày dùng (thức ăn chuồng, nguyên liệu xưởng, khay) -> gieo cây đó trước
     for (const [c, plots] of feedPlan(empty)) {
       const idx = me.plots.map((p, i) => (p ? -1 : i)).filter((i) => i >= 0).slice(0, plots);
-      for (const plot of idx) await doAct({ type: "plant", plot, crop: c }, `Ruộng: gieo ô ${plot + 1} ${itemName(c)} (thức ăn chuồng đang thiếu)`);
+      for (const plot of idx) if (!(await doAct({ type: "plant", plot, crop: c }, `Ruộng: gieo ô ${plot + 1} ${itemName(c)} (đang thiếu cho chuồng / xưởng / khay)`))) break;
     }
     empty = me.plots.filter((p) => !p).length;
     if (!empty) return;
-    const crop = L().crop === "auto" ? remembered.crop : L().crop;
+    const crop = L().crop === "auto" ? bestCrop() ?? remembered.crop : L().crop;
     const def = crop && C.CROPS[crop];
     if (!def) return log("[HẠ GIỚI] Ruộng: chưa biết gieo cây gì (chọn cây trên trang điều khiển).");
     if (me.level < (def.level || 0)) return log(`[HẠ GIỚI] Ruộng: ${itemName(crop)} cần cấp ${def.level}.`);
@@ -126,21 +163,28 @@ export function createLower({ api, act, log, settings }) {
     await doAct({ type: "plantAll", crop }, `Ruộng: gieo hết ${empty} ô ${itemName(crop)}`);
   }
 
-  /** [[cây, số ô]] cần gieo thêm để đủ 2 ngày thức ăn cho chuồng (chỉ cây trồng ở Ruộng, đủ cấp, đủ xu) */
+  const cropOk = (c) => {
+    const def = C.CROPS[c];
+    if (!def || me.level < (def.level || 0) || def.hybrid || !(def.seed > 0)) return false; // cây lai (hạt 0 xu) không mua hạt được
+    return !def.season || def.season === me.event?.season;
+  };
+  /** Cây lời nhất mỗi giờ: (giá bán theo kỹ năng × sản lượng − tiền hạt) / thời gian lớn (không tính giá chợ vì đổi mỗi ngày) */
+  function bestCrop() {
+    const rate = (c) => ((C.ITEMS[c]?.price || 0) * (C.CROPS[c].yield || 1) * skillMul(c) - C.CROPS[c].seed) / C.CROPS[c].grow;
+    return Object.keys(C.CROPS).filter(cropOk).sort((a, b) => rate(b) - rate(a))[0] ?? null;
+  }
+  /** [[cây, số ô]] cần gieo thêm để đủ 2 ngày dùng (chỉ cây trồng ở Ruộng, đủ cấp, đúng mùa, đủ xu) */
   function feedPlan(empty) {
-    const perDay = {};
-    for (const a of me.animals.filter(Boolean)) {
-      const A = C.ANIMALS[a.kind];
-      if (!A?.feed) continue;
-      for (const [item, n] of Object.entries(A.feed)) perDay[item] = (perDay[item] || 0) + (n * 86400) / (A.time || 86400);
-    }
+    const need = demand();
     const out = [];
     let coins = me.coins;
-    for (const [c, day] of Object.entries(perDay).sort((a, b) => b[1] - a[1])) {
+    const lacking = Object.entries(need).filter(([c, two]) => cropOk(c)
+      && Math.ceil(two) - (me.barn[c] || 0) - me.plots.filter((p) => p && p.crop === c).length * (C.CROPS[c].yield || 1) > 0);
+    const share = Math.max(1, Math.ceil(empty / (lacking.length || 1))); // nhiều cây cùng thiếu -> chia đều ô trống (Lá dâu cho tằm không chiếm hết ruộng)
+    for (const [c, two] of lacking.sort((a, b) => b[1] - a[1])) {
       const def = C.CROPS[c];
-      if (!def || me.level < (def.level || 0)) continue;
       const growing = me.plots.filter((p) => p && p.crop === c).length * (def.yield || 1);
-      const lack = Math.ceil(2 * day) - (me.barn[c] || 0) - growing;
+      const lack = Math.min(Math.ceil(two) - (me.barn[c] || 0) - growing, share * (def.yield || 1));
       if (lack <= 0) continue;
       const plots = Math.min(empty, Math.ceil(lack / (def.yield || 1)), Math.floor(coins / (def.seed || 1)));
       if (plots <= 0) continue;
@@ -227,8 +271,12 @@ export function createLower({ api, act, log, settings }) {
     const recipes = C.MACHINES[kind]?.recipes || [];
     const ok = (r) => C.RECIPES[r] && me.level >= (C.RECIPES[r].level || 0) && has(C.RECIPES[r].input);
     if (choice !== "auto") return ok(choice) ? choice : null;
-    // auto: món làm được đang ít trong kho nhất
-    return recipes.filter(ok).sort((a, b) => (me.barn[a] || 0) - (me.barn[b] || 0))[0] ?? null;
+    // auto (user 15/12/2026): món lời nhất mỗi giờ = (giá bán món − giá bán nguyên liệu) / thời gian làm.
+    // Món lỗ chỉ làm khi máy khác đang cần nó làm nguyên liệu (vd Khăn len cho Mũ lông) mà kho thiếu.
+    const need = demand();
+    const gain = (r) => (value(r, C.RECIPES[r].yield || 1) - Object.entries(C.RECIPES[r].input).reduce((s, [id, n]) => s + value(id, n), 0)) / (C.RECIPES[r].time || 3600);
+    const wanted = (r) => (need[r] || 0) > (me.barn[r] || 0) || (C.MEDS?.[r] && (me.barn[r] || 0) < 100); // thuốc chăm cây / thú: giữ ≥ 100
+    return recipes.filter(ok).filter((r) => gain(r) > 0 || wanted(r)).sort((a, b) => gain(b) - gain(a))[0] ?? null;
   }
 
   async function workshop() {
@@ -330,6 +378,45 @@ export function createLower({ api, act, log, settings }) {
     }
   }
 
+  /** Bán hàng dư (user 15/12/2026). Giữ: vật liệu, phân bón, thuốc; đồ quý (≥ 5.000 xu/món); phần cần dùng 2 ngày + sellKeep món mỗi loại.
+   *  Nông sản thô có giá chợ thì chỉ bán khi giá chợ ≥ sellMinMarket. Mỗi 30 phút 1 lần, tổng ≥ 500 xu. */
+  let sellAt = 0;
+  let sellNote = "";
+  async function sell() {
+    const mode = L().sell || "off";
+    if (mode === "off" || now - sellAt < 30 * 60_000) return;
+    sellAt = now;
+    const need = demand();
+    const keep = Number.isInteger(L().sellKeep) ? L().sellKeep : 5;
+    const minMarket = L().sellMinMarket ?? 1.1;
+    const items = {};
+    let total = 0;
+    let waiting = 0;
+    for (const [id, n] of Object.entries(me.barn)) {
+      if (!(n > 0) || !C.ITEMS[id] || KEEP_GROUP.has(id) || C.MEDS?.[id]) continue;
+      if (value(id) >= 5000) continue; // đồ quý (vd Hoàn Long Đan): tự quyết
+      const surplus = n - Math.ceil(need[id] || 0) - keep;
+      if (surplus <= 0) continue;
+      if (me.market?.[id] != null && me.market[id] < minMarket) {
+        waiting += value(id, surplus);
+        continue;
+      }
+      items[id] = surplus;
+      total += value(id, surplus);
+    }
+    const list = Object.entries(items).sort((a, b) => value(b[0], b[1]) - value(a[0], a[1]));
+    const wait = waiting >= 500 ? ` · chờ giá chợ ≥ ×${minMarket}: ~${Math.round(waiting).toLocaleString("vi")} xu` : "";
+    if (total < 500) return void (sellNote = "");
+    const text = `${list.length} loại · ~${Math.round(total).toLocaleString("vi")} xu: ${list.slice(0, 12).map(([id, q]) => `${itemName(id)} ×${q}`).join(", ")}${list.length > 12 ? "…" : ""}${wait}`;
+    if (mode !== "on") {
+      if (text !== sellNote) log(`[HẠ GIỚI] [CHẠY THỬ — CHƯA BÁN] Sẽ bán ${text}`);
+      sellNote = text;
+      return;
+    }
+    sellNote = "";
+    await doAct({ type: "sellMany", items }, `Bán hàng dư ${text}`);
+  }
+
   const RUN = {
     care, field, flowers, bees, trees, pond, ranch, workshop,
     silk: () => tray("silk"),
@@ -341,7 +428,7 @@ export function createLower({ api, act, log, settings }) {
       // Thần thú: luôn cho ăn + thu; chỉ ấp mới khi đã chọn loài
       await tray("legend");
     },
-    explore, diner, orders, claims,
+    explore, diner, orders, sell, claims,
   };
 
   async function round() {
@@ -405,7 +492,16 @@ export function createLower({ api, act, log, settings }) {
     };
   }
 
-  return { round, summary, choices, validChoice: (group, id) => {
+  /** Xem trước (không thao tác): cây sẽ gieo, món xưởng sẽ làm */
+  function preview() {
+    return {
+      bestCrop: bestCrop(),
+      plan: feedPlan(me.plots.length),
+      machines: me.machines.filter(Boolean).map((m) => [m.kind, m.recipe || null, pickRecipe(m.kind)]),
+    };
+  }
+
+  return { round, preview, summary, choices, validChoice: (group, id) => {
     if (!C) return false;
     const map = { crop: C.CROPS, flower: C.FLOWERS, fish: C.FISH, place: C.PLACES };
     return id === "auto" || Boolean(map[group]?.[id]);

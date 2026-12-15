@@ -1301,6 +1301,9 @@ async function startPanel() {
             if (typeof lo.enabled === "boolean") L.enabled = lo.enabled;
             for (const [k, v] of Object.entries(lo.tasks || {})) if (k in L.tasks && typeof v === "boolean") L.tasks[k] = v;
             for (const key of ["crop", "flower", "fish"]) if (typeof lo[key] === "string" && lower.validChoice(key, lo[key])) L[key] = lo[key];
+            if (["off", "preview", "on"].includes(lo.sell)) L.sell = lo.sell;
+            if ([1, 1.1, 1.2].includes(lo.sellMinMarket)) L.sellMinMarket = lo.sellMinMarket;
+            if ([0, 5, 20].includes(lo.sellKeep)) L.sellKeep = lo.sellKeep;
             for (const [z, v] of Object.entries(lo.trayKinds || {})) {
               const kinds = lower.catalog()?.TRAYS?.[z]?.kinds;
               if (kinds && typeof v === "string" && (v === "auto" || v === "off" || kinds[v])) L.trayKinds[z] = v;
