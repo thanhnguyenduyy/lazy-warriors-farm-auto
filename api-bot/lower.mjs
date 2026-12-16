@@ -21,6 +21,7 @@ export const LOWER_TASKS = {
   diner: "Quán ăn (phục vụ khách đủ món)",
   orders: "Dân làng (giao đơn hàng đủ đồ)",
   claims: "Nhận thưởng (điểm danh, nhiệm vụ ngày + mở hộp, thành tựu, mùa giải)",
+  boss: "Boss Hạ Giới (Thần thú 20:00 — đánh hết trận, tự cầm vũ khí khắc hệ)",
 };
 
 // Xưởng mặc định TẮT (tốn đồ quý), giống script cũ
@@ -368,6 +369,101 @@ export function createLower({ api, act, log, settings }) {
     }
   }
 
+  // ---------- Boss Hạ Giới: Thần thú xuống làng (user 16/12/2026) ----------
+  // GET /api/farm/boss, chém POST /api/farm/boss/hit (hồi chiêu ~1 giây), đổi vũ khí { type: "setWeapon", id }.
+  // Hệ bí mật tới giờ xuất hiện -> lộ hệ thì cầm cây điểm cao nhất: sát thương × khắc hệ (×1,5 / ×0,5) × chí mạng.
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  const vnMinute = (t) => { const [h, m] = new Date(t).toLocaleTimeString("en-GB", { timeZone: "Asia/Ho_Chi_Minh", hour12: false }).split(":").map(Number); return h * 60 + m; };
+  const vnDay = (t) => new Date(t).toLocaleDateString("en-CA", { timeZone: "Asia/Ho_Chi_Minh" });
+  let bossDone = "";
+  function armScore(a, el) {
+    const K = C.BOSS;
+    const E = K.elements || {};
+    const mul = !el || !a.el ? 1 : E[a.el]?.beats === el ? K.elMul.strong : E[el]?.beats === a.el ? K.elMul.weak : 1;
+    return (a.damage ?? a.dmg ?? 0) * mul * (1 + Math.min(a.critTotal ?? a.crit ?? 0, 1) * ((K.crit?.mul ?? 2) - 1));
+  }
+  async function holdBest(el, why) {
+    await refresh();
+    const arms = me.boss?.arms || [];
+    const best = [...arms].sort((x, y) => armScore(y, el) - armScore(x, el))[0];
+    if (!best) return;
+    const label = `${itemName(best.kind)}${best.el ? ` hệ ${C.BOSS.elements?.[best.el]?.name ?? best.el}` : ""} +${best.lv || 0}`;
+    if (me.boss.weapon === best.id) return log(`[HẠ GIỚI] [BOSS] ${why}: đang cầm ${label}.`);
+    await doAct({ type: "setWeapon", id: best.id }, `[BOSS] ${why}: cầm ${label}`);
+  }
+  /** Gọi mỗi vòng lặp chính; chỉ làm việc trong khung giờ boss (2 phút trước tới hết trận). Trả về true nếu đã vào trận. */
+  async function bossTick() {
+    if (!L().enabled || !L().tasks.boss || !C?.BOSS) return false;
+    const t = Date.now();
+    const start = (C.BOSS.hour ?? 20) * 60 + (C.BOSS.minute ?? 0);
+    const m = vnMinute(t);
+    if (m < start - 2 || m > start + (C.BOSS.minutes ?? 10) + 1 || bossDone === vnDay(t)) return false;
+    let v = await api("GET", "/api/farm/boss");
+    let b = v.boss;
+    if (!b || !["soon", "live"].includes(b.phase)) {
+      bossDone = vnDay(t);
+      return false;
+    }
+    const off = v.now - Date.now();
+    const now2 = () => Date.now() + off;
+    if (b.phase === "soon") {
+      if (b.from - now2() > 150_000) return false;
+      await holdBest(null, "Chuẩn bị (chưa lộ hệ)");
+      log(`[HẠ GIỚI] [BOSS] Thần thú xuất hiện lúc ${new Date(b.from).toLocaleTimeString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh" })}; chờ.`);
+      await sleep(Math.max(0, b.from - now2() + 50));
+    }
+    if (settings.dryRun) {
+      log("[DỰ ĐỊNH] [HẠ GIỚI] [BOSS] Vào trận, chém mỗi giây tới hết trận.");
+      bossDone = vnDay(t);
+      return true;
+    }
+    log("[HẠ GIỚI] [BOSS] Vào trận.");
+    let held = false;
+    let hits = 0;
+    let errs = 0;
+    let lastLog = Date.now();
+    let lastLoad = 0;
+    const cd = (C.BOSS.cooldownMs ?? 1000) + 30;
+    while (now2() < b.to + 3000) {
+      if (!held && b.el) {
+        await holdBest(b.el, `Lộ hệ ${C.BOSS.elements?.[b.el]?.name ?? b.el}`);
+        held = true;
+      }
+      try {
+        const r = await api("POST", "/api/farm/boss/hit", {});
+        b = r.boss || b;
+        hits += 1;
+        errs = 0;
+      } catch (error) {
+        if (error.status === 409) break; // boss bị hạ / rút lui
+        errs += 1;
+        if (errs > 30) {
+          log(`[LỖI] [HẠ GIỚI] [BOSS] Dừng đánh: ${error.message}`);
+          break;
+        }
+        if (!/hồi chiêu|nhanh/i.test(error.message)) log(`[HẠ GIỚI] [BOSS] Lỗi đánh: ${error.message}`);
+        await sleep(/hồi chiêu|nhanh/i.test(error.message) ? 200 : 1000);
+        continue;
+      }
+      if (!b.el && Date.now() - lastLoad > 3000) { // chưa lộ hệ: tải lại trận
+        lastLoad = Date.now();
+        b = (await api("GET", "/api/farm/boss").catch(() => ({ boss: b }))).boss || b;
+      }
+      if (Date.now() - lastLog > 60_000) {
+        lastLog = Date.now();
+        log(`[HẠ GIỚI] [BOSS] Đã chém ${hits} đòn · máu ${b.hp}/${b.max} · bạn ${b.mine?.d ?? "?"} sát thương, hạng ${b.mine?.rank ?? "?"}.`);
+      }
+      if (["won", "fled"].includes(b.phase)) break;
+      await sleep(cd);
+    }
+    await sleep(2000);
+    v = await api("GET", "/api/farm/boss").catch(() => null);
+    const f = v?.boss || b;
+    log(`[HẠ GIỚI] [BOSS] Kết thúc (${f.phase}). Bot chém ${hits} đòn · bạn ${f.mine?.d ?? "?"} sát thương, hạng ${f.mine?.rank ?? "?"}${f.prize ? ` · nhận ${f.prize} Đá cường hóa` : ""}.`);
+    bossDone = vnDay(t);
+    return true;
+  }
+
   const RUN = {
     care, field, flowers, bees, trees, pond, ranch, workshop,
     silk: () => tray("silk"),
@@ -380,6 +476,7 @@ export function createLower({ api, act, log, settings }) {
       await tray("legend");
     },
     explore, diner, orders, claims,
+    boss: async () => {}, // đánh trong vòng lặp chính (bossTick)
   };
 
   async function round() {
@@ -452,7 +549,7 @@ export function createLower({ api, act, log, settings }) {
     };
   }
 
-  return { round, preview, summary, choices, validChoice: (group, id) => {
+  return { round, bossTick, armScore: (a, el) => armScore(a, el), preview, summary, choices, validChoice: (group, id) => {
     if (!C) return false;
     const map = { crop: C.CROPS, flower: C.FLOWERS, fish: C.FISH, place: C.PLACES };
     return id === "auto" || Boolean(map[group]?.[id]);

@@ -1181,6 +1181,7 @@ async function main() {
       }
       if (!busyBoss) fightingBoss = nearBoss; // không còn sắp / đang boss -> phá trận chạy lại
       if (busyBoss) continue;
+      if (settings.lower.enabled && (await lower.bossTick())) continue; // Boss Hạ Giới (Thần thú 20:00, 10 phút)
       await arenaTick();
       if (Date.now() >= nextNormal) {
         await normalRound();
