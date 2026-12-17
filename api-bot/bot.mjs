@@ -47,6 +47,7 @@ const settings = {
   tasks: {
     collect: on("TASK_COLLECT"), // Thu tu vi
     field: on("TASK_FIELD"), // Linh điền: thu hết + gieo hết
+    array: on("TASK_ARRAY"), // Hộ sơn trận bị phá: sửa bằng Trận Kỳ nếu có Huyết Sâm chín trong lúc trận mở (user 17/12/2026)
     furnace: on("TASK_FURNACE"), // Mở lò + luyện đan
     trek: on("TASK_TREK"), // Tầm bảo
     zoo: on("TASK_ZOO"), // Thú viên: thu sản vật + cho ăn
@@ -232,6 +233,26 @@ async function doCollect(x, now) {
   const full = now >= x.fullAt;
   if (!full && minutes < COLLECT_MIN_MINUTES) return;
   await act({ type: "xianCollect" }, `Thu tu vi (~${pend})`);
+}
+
+// Hộ sơn trận: bị phá thì mở openMin phút (chỉ linh dược CHÍN mới bị trộm), hết giờ tự đóng lại ở reopenPct độ bền.
+// Chạy SAU doField (đã thu hết ô chín) -> chỉ sửa khi còn Huyết Sâm chín / sắp chín trước lúc trận tự đóng; không thì để dành Trận Kỳ.
+let arrayNoted = 0;
+async function doArray(x, now) {
+  const a = x.array;
+  if (!a || !(a.open && a.openUntil > now)) return;
+  const item = X().array?.repairItem || "tran_ky";
+  const need = a.repair || 1;
+  const have = x.bag?.[item] ?? 0;
+  const risky = x.field.filter((p) => p && p.herb === "huyet_sam" && p.readyAt <= a.openUntil + 60_000);
+  const closeAt = new Date(a.openUntil).toLocaleTimeString("vi-VN", { timeZone: TZ, hour: "2-digit", minute: "2-digit" });
+  const note = (msg) => {
+    if (arrayNoted !== a.openUntil) log(msg);
+    arrayNoted = a.openUntil;
+  };
+  if (!risky.length) return note(`[TRẬN] Hộ sơn trận bị phá (tự đóng ${closeAt}) — không có Huyết Sâm chín lúc trận mở, KHÔNG sửa (giữ ${have} ${name("mats", item)}).`);
+  if (have < need) return note(`[TRẬN] Hộ sơn trận bị phá, có ${risky.length} ô Huyết Sâm chín — thiếu ${name("mats", item)} (${have}/${need}), không sửa được.`);
+  await act({ type: "xianArrayFix" }, `[TRẬN] Sửa Hộ sơn trận (${risky.length} ô Huyết Sâm chín/sắp chín) · ${need} ${name("mats", item)}, còn ${have - need}`);
 }
 
 async function doField(x, now) {
@@ -684,6 +705,7 @@ async function xianRound(readOnly = false) {
   const tasks = [
     ["collect", doCollect],
     ["field", doField],
+    ["array", doArray],
     ["furnace", doFurnace],
     ["trek", doTrek],
     ["zoo", doZoo],
