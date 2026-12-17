@@ -47,7 +47,7 @@ const settings = {
   tasks: {
     collect: on("TASK_COLLECT"), // Thu tu vi
     field: on("TASK_FIELD"), // Linh điền: thu hết + gieo hết
-    array: on("TASK_ARRAY"), // Hộ sơn trận bị phá: sửa bằng Trận Kỳ nếu có Huyết Sâm chín trong lúc trận mở (user 17/12/2026)
+    array: on("TASK_ARRAY"), // Hộ sơn trận bị phá: sửa bằng Trận Kỳ ~3 giây trước khi Huyết Sâm chín (user 17/12/2026)
     furnace: on("TASK_FURNACE"), // Mở lò + luyện đan
     trek: on("TASK_TREK"), // Tầm bảo
     zoo: on("TASK_ZOO"), // Thú viên: thu sản vật + cho ăn
@@ -236,23 +236,75 @@ async function doCollect(x, now) {
 }
 
 // Hộ sơn trận: bị phá thì mở openMin phút (chỉ linh dược CHÍN mới bị trộm), hết giờ tự đóng lại ở reopenPct độ bền.
-// Chạy SAU doField (đã thu hết ô chín) -> chỉ sửa khi còn Huyết Sâm chín / sắp chín trước lúc trận tự đóng; không thì để dành Trận Kỳ.
+// Không sửa ngay lúc bị phá (họ phá lại là phí Trận Kỳ) — fieldShot sửa ~3 giây TRƯỚC khi Huyết Sâm chín rồi thu đúng mili giây chín (user 17/12/2026).
+// doArray (mỗi ~60 giây) chỉ là lưới an toàn: Huyết Sâm đã chín mà chưa thu được (thu lỗi) + trận đang mở -> sửa luôn.
 let arrayNoted = 0;
+const arrayOpen = (a, at) => !!(a && a.open && a.openUntil > at);
+async function fixArray(x, why) {
+  const item = X().array?.repairItem || "tran_ky";
+  const need = x.array.repair || 1;
+  const have = x.bag?.[item] ?? 0;
+  if (have < need) return log(`[TRẬN] ${why} — thiếu ${name("mats", item)} (${have}/${need}), không sửa được.`);
+  return act({ type: "xianArrayFix" }, `[TRẬN] Sửa Hộ sơn trận: ${why} · ${need} ${name("mats", item)}, còn ${have - need}`);
+}
 async function doArray(x, now) {
   const a = x.array;
-  if (!a || !(a.open && a.openUntil > now)) return;
-  const item = X().array?.repairItem || "tran_ky";
-  const need = a.repair || 1;
-  const have = x.bag?.[item] ?? 0;
-  const risky = x.field.filter((p) => p && p.herb === "huyet_sam" && p.readyAt <= a.openUntil + 60_000);
+  if (!arrayOpen(a, now)) return;
+  const ripe = x.field.filter((p) => p && p.herb === "huyet_sam" && p.readyAt <= now);
+  if (ripe.length) return fixArray(x, `${ripe.length} ô Huyết Sâm chín chưa thu`);
+  if (arrayNoted === a.openUntil) return;
+  arrayNoted = a.openUntil;
   const closeAt = new Date(a.openUntil).toLocaleTimeString("vi-VN", { timeZone: TZ, hour: "2-digit", minute: "2-digit" });
-  const note = (msg) => {
-    if (arrayNoted !== a.openUntil) log(msg);
-    arrayNoted = a.openUntil;
-  };
-  if (!risky.length) return note(`[TRẬN] Hộ sơn trận bị phá (tự đóng ${closeAt}) — không có Huyết Sâm chín lúc trận mở, KHÔNG sửa (giữ ${have} ${name("mats", item)}).`);
-  if (have < need) return note(`[TRẬN] Hộ sơn trận bị phá, có ${risky.length} ô Huyết Sâm chín — thiếu ${name("mats", item)} (${have}/${need}), không sửa được.`);
-  await act({ type: "xianArrayFix" }, `[TRẬN] Sửa Hộ sơn trận (${risky.length} ô Huyết Sâm chín/sắp chín) · ${need} ${name("mats", item)}, còn ${have - need}`);
+  log(`[TRẬN] Hộ sơn trận bị phá (tự đóng ${closeAt}) — chưa sửa; nếu Huyết Sâm chín trước lúc đóng sẽ sửa 3 giây trước khi chín.`);
+}
+
+// ---------- Canh ô chín: thu đúng mili giây chín (kẻo bị trộm) ----------
+const SHOT_PRE_MS = 3_000; // đọc trạng thái + sửa trận trước giờ chín
+const SHOT_GROUP_MS = 300; // các ô chín cách nhau ≤ 0,3 giây thu chung 1 lần
+let shotTimer = null;
+let shotAt = 0;
+function armFieldShot(x, serverNow) {
+  if (settings.dryRun || settings.paused || !settings.xianEnabled || !settings.tasks.field || !x?.field) return;
+  const next = Math.min(...x.field.filter((p) => p && p.readyAt > serverNow).map((p) => p.readyAt));
+  if (!Number.isFinite(next) || (shotTimer && shotAt === next)) return;
+  const off = serverNow - Date.now(); // giờ server − giờ máy
+  const wait = next - SHOT_PRE_MS - off - Date.now();
+  if (wait > 6 * 3600_000) return; // xa quá: vòng 60 giây sau hẹn lại (setTimeout tràn khi > 24,8 ngày)
+  clearTimeout(shotTimer);
+  shotAt = next;
+  shotTimer = setTimeout(() => {
+    shotTimer = null;
+    fieldShot(next).catch((error) => log(`[LỖI] Canh ô chín: ${error.message}`));
+  }, Math.max(0, wait));
+}
+async function fieldShot(readyAt) {
+  if (settings.dryRun || settings.paused || !settings.xianEnabled || !settings.tasks.field) return;
+  let { now, x } = await getState();
+  const off = now - Date.now();
+  const group = x.field.filter((p) => p && p.readyAt >= readyAt && p.readyAt <= readyAt + SHOT_GROUP_MS);
+  if (group.length) {
+    const sam = group.filter((p) => p.herb === "huyet_sam").length;
+    if (settings.tasks.array && sam && arrayOpen(x.array, readyAt)) await fixArray(x, `trận đang vỡ, ${sam} ô Huyết Sâm chín sau ~${Math.round((readyAt - now) / 1000)} giây`);
+    const last = Math.max(...group.map((p) => p.readyAt));
+    await sleep(Math.max(0, last + 30 - off - Date.now())); // +30 ms cho chắc server đã tính là chín
+    const what = Object.entries(group.reduce((m, p) => ((m[p.herb] = (m[p.herb] || 0) + 1), m), {})).map(([id, n]) => `${n} ${name("herbs", id)}`).join(", ");
+    for (let i = 0; i < 15; i += 1) {
+      try {
+        const t0 = Date.now() + off;
+        const d = await api("POST", "/api/farm/act", { type: "xianHarvestAll" });
+        log(`[LÀM] Linh điền: thu đúng giờ chín ${what} (+${t0 - last} ms)${d.msg ? ` → ${d.msg}` : ""}`);
+        break;
+      } catch (error) {
+        if (i === 14) log(`[LỖI] Linh điền: thu đúng giờ chín ${what}: ${error.message}`);
+        else await sleep(120);
+      }
+    }
+    ({ now, x } = await getState());
+    if (settings.tasks.array) await doArray(x, now);
+    await doField(x, now); // còn ô chín thì thu nốt + gieo lại ô trống ngay
+    ({ now, x } = await getState());
+  }
+  armFieldShot(x, now);
 }
 
 async function doField(x, now) {
@@ -722,7 +774,10 @@ async function xianRound(readOnly = false) {
     } catch (error) {
       log(`[LỖI] ${key}: ${error.message}`);
     }
-  }
+  }  try {
+    const fresh = await getState();
+    armFieldShot(fresh.x, fresh.now);
+  } catch (_error) {}
 }
 
 // ---------- Boss ----------
