@@ -195,7 +195,19 @@ async function getState() {
   const data = await api("GET", "/api/farm");
   if (data.catalog) catalog = data.catalog;
   if (data.me?.xian) lastX = data.me.xian;
+  logHomeEvents(data.me?.events);
   return { now: data.now, x: data.me?.xian };
+}
+// ---------- Tin động phủ: ai phá trận / trộm nhà mình (chỉ ghi log) ----------
+// Lần đọc đầu ghi luôn các tin game còn giữ (kể cả trước lúc bot khởi động), sau đó chỉ ghi tin mới.
+const HOME_EVENTS = new Set(["xsteal", "xbreak", "xcounter", "xhit"]);
+const seenHomeEvents = new Set();
+function logHomeEvents(events) {
+  for (const e of [...(events || [])].sort((a, b) => a.id - b.id)) {
+    if (!HOME_EVENTS.has(e.kind) || seenHomeEvents.has(e.id)) continue;
+    seenHomeEvents.add(e.id);
+    log(`[TRỘM] [NHÀ MÌNH] ${fmtTime(e.at)} · ${e.actor} ${e.text}`);
+  }
 }
 const X = () => catalog.XIAN;
 const lower = createLower({ api, act: (a, l) => act(a, l), log, settings });

@@ -55,6 +55,8 @@ export function createSiege({ api, log, settings, getState, name, sleep, inWindo
   const hurtNow = (x, now) => Boolean(x.hurt && now < x.hurt.until);
   const phuCount = (x, catalog) => x.bag?.[S(catalog).talisman.item] || 0;
   const herbName = (id) => name("herbs", id);
+  // Luật game 19/12/2026: đòn đầu giữ trận (cave.lock); người phá vỡ được trộm trước (cave.first). Trả về giờ NGƯỜI KHÁC hết quyền, 0 = không vướng
+  const othersUntil = (k, now) => (k && !k.mine && now < k.until ? k.until : 0);
 
   async function refreshTop(force = false) {
     if (!force && top.length && Date.now() - topAt < 5 * 60_000) return top;
@@ -110,11 +112,13 @@ export function createSiege({ api, log, settings, getState, name, sleep, inWindo
     const { p, cave, now } = v;
     if (cave.block || !isOpen(cave.array || {}, now) || !Array.isArray(cave.field)) return 0;
     const ripe = [];
-    const later = new Map(); // readyAt -> [[plot, f]]
+    const later = new Map(); // giờ trộm được -> [[plot, f]]
+    const first = othersUntil(cave.first, now); // người khác được trộm trước -> hẹn đúng lúc họ hết ưu tiên
     for (const [plot, f] of cave.field.entries()) {
       if (!f || f.mine || f.full) continue;
-      if (now >= f.readyAt) ripe.push([plot, f]);
-      else if (f.readyAt < cave.array.openUntil) later.set(f.readyAt, [...(later.get(f.readyAt) || []), [plot, f]]);
+      const at = Math.max(f.readyAt, first);
+      if (now >= at) ripe.push([plot, f]);
+      else if (at < cave.array.openUntil) later.set(at, [...(later.get(at) || []), [plot, f]]);
       else if (f.readyAt - cave.array.openUntil <= LEAD_MS) scheduleRebreak(p, cave.array.openUntil, f.readyAt);
     }
     for (const [readyAt, items] of later) schedule(p, items, readyAt, cave.array.openUntil);
@@ -128,13 +132,14 @@ export function createSiege({ api, log, settings, getState, name, sleep, inWindo
         try {
           return await api("POST", `/api/farm/xian/cave/${p.id}`, { type: "steal", plot });
         } catch (error) {
-          if (tries >= 4 || !/nhanh quá|chưa chín/i.test(error.message)) throw error;
+          if (tries >= 4 || !/nhanh quá|chưa chín|được trộm trước — còn 0:0[01]/i.test(error.message)) throw error;
           await sleep(350 + tries * 150);
         }
       }
     };
     let n = 0;
-    for (let i = 0; i < items.length; i += 2) {
+    let beaten = false; // người phá vỡ đang được trộm trước
+    for (let i = 0; i < items.length && !beaten; i += 2) {
       if (i) await sleep(stealGap());
       const pair = items.slice(i, i + 2);
       const results = await Promise.allSettled(pair.map(([plot]) => stealOne(plot)));
@@ -143,10 +148,17 @@ export function createSiege({ api, log, settings, getState, name, sleep, inWindo
         if (r.status === "fulfilled") {
           n += 1;
           log(`[TRỘM] ${p.name} ô ${plot + 1} (${herbName(f.herb)})${note}${r.value?.msg ? ` → ${r.value.msg}` : ""}`);
-        } else log(`[TRỘM] ${p.name} ô ${plot + 1} lỗi: ${r.reason?.message}`);
+        } else {
+          if (/được trộm trước/i.test(r.reason?.message)) beaten = true;
+          log(`[TRỘM] ${p.name} ô ${plot + 1} lỗi: ${r.reason?.message}`);
+        }
       });
     }
     stats.stolen += n;
+    if (beaten) {
+      const v = await view(p); // lấy giờ hết ưu tiên rồi hẹn trộm lại
+      if (othersUntil(v.cave.first, v.now)) n += await stealOpen(v);
+    }
     return n;
   }
 
@@ -184,6 +196,24 @@ export function createSiege({ api, log, settings, getState, name, sleep, inWindo
         .catch((error) => log(`[PHÁ TRẬN] Phá lại ${p.name} lỗi: ${error.message}`))
         .finally(() => setTimeout(() => rebreaks.delete(key), 60_000));
     }, Math.max(0, openUntil - clockOff - Date.now() + 400));
+  }
+
+  /** Người khác đang giữ trận -> xem lại đúng lúc hết giữ */
+  const retries = new Set();
+  function scheduleUnlock(p, until) {
+    const key = `${p.id}:${until}`;
+    if (retries.has(key)) return;
+    retries.add(key);
+    setTimeout(() => {
+      exclusive(async () => {
+        if (!settings.tasks.siege || !autoActive()) return;
+        const v = await view(p);
+        const r = await handle(v, { doBreak: true, doSteal: settings.tasks.steal, urgent: true });
+        log(`[PHÁ TRẬN] Quay lại ${p.name} sau khi hết giữ trận${r.broke ? " → đã phá" : r.why ? ` → chưa phá (${r.why})` : ""}${r.stolen ? `, trộm ${r.stolen} ô` : ""}.`);
+      })
+        .catch((error) => log(`[PHÁ TRẬN] Quay lại ${p.name} lỗi: ${error.message}`))
+        .finally(() => setTimeout(() => retries.delete(key), 60_000));
+    }, Math.max(0, until - clockOff - Date.now() + 200));
   }
 
   /** Đốt phù (nếu cần) + đánh tới vỡ. Trả về "broke" | "hurt" | "stop" */
@@ -258,6 +288,11 @@ export function createSiege({ api, log, settings, getState, name, sleep, inWindo
     if (isOpen(v.cave.array || {}, v.now)) return { stolen: doSteal ? await stealOpen(v) : 0, broke: false };
     if (!doBreak) return { stolen: 0, broke: false };
     if (hurtNow(x, now)) return { stolen: 0, broke: false, why: "đang trọng thương" };
+    const locked = othersUntil(v.cave.lock, v.now);
+    if (locked) {
+      scheduleUnlock(v.p, locked);
+      return { stolen: 0, broke: false, why: `${v.cave.lock.name} đang giữ trận tới ${new Date(locked).toLocaleTimeString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh" })}`, hold: true };
+    }
     const plan = planFor(v, x, catalog);
     if (plan.skip) return { stolen: 0, broke: false, why: plan.skip };
     const oneHit = plan.hits === 1; // 1 đòn là vỡ -> phá liền, không giữ / không để dành
