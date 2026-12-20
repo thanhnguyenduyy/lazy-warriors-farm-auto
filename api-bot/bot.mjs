@@ -1247,7 +1247,7 @@ async function main() {
         }
         const b = view.boss;
         status[kind] = b;
-        if (!settings.xianEnabled || !settings.tasks[kind]) continue;
+        if (!b || !settings.xianEnabled || !settings.tasks[kind]) continue; // boss = null: hôm nay không có trận (20/12: làm cả vòng chính lỗi)
         if (b.phase === "live" && view.now < b.to) {
           if (b.mine && !b.mine.can) {
             if (bossCantLogged[kind] !== b.day) log(`${FIGHTS[kind].tag} Chưa đủ điều kiện để đánh.`);
