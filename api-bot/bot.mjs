@@ -99,6 +99,7 @@ function saveSettings() {
   } catch (_error) {}
 }
 const NORMAL_EVERY_MS = Number(conf("CHECK_SECONDS", 60)) * 1000;
+const BOSS_GUARD_MS = 3 * 60_000; // trước giờ boss ngần này: không bắt đầu vòng chạy thường
 const COLLECT_MIN_MINUTES = Number(conf("COLLECT_MIN_MINUTES", 30));
 const TZ = conf("GAME_TIMEZONE", "Asia/Ho_Chi_Minh");
 
@@ -1236,6 +1237,7 @@ async function main() {
       }
       let busyBoss = false;
       let nearBoss = false;
+      let soonMs = Infinity; // còn bao lâu tới trận boss gần nhất (đang bật) — vòng chạy thường dài ~1–2 phút, đừng để nó chặn giờ vào trận (20/12/2026: vào trễ 34 giây)
       for (const kind of Object.keys(FIGHTS)) {
         let view;
         try {
@@ -1248,6 +1250,7 @@ async function main() {
         const b = view.boss;
         status[kind] = b;
         if (!b || !settings.xianEnabled || !settings.tasks[kind]) continue; // boss = null: hôm nay không có trận (20/12: làm cả vòng chính lỗi)
+        if (b.phase === "soon") soonMs = Math.min(soonMs, b.from - view.now);
         if (b.phase === "live" && view.now < b.to) {
           if (b.mine && !b.mine.can) {
             if (bossCantLogged[kind] !== b.day) log(`${FIGHTS[kind].tag} Chưa đủ điều kiện để đánh.`);
@@ -1280,6 +1283,10 @@ async function main() {
       if (!busyBoss) fightingBoss = nearBoss; // không còn sắp / đang boss -> phá trận chạy lại
       if (busyBoss) continue;
       if (settings.lower.enabled && (await lower.bossTick())) continue; // Boss Hạ Giới (Thần thú 20:00, 10 phút)
+      if (soonMs < BOSS_GUARD_MS) {
+        await sleep(2_000); // boss sắp tới: bỏ qua vòng chạy thường + Luận kiếm, canh giờ vào trận
+        continue;
+      }
       await arenaTick();
       if (Date.now() >= nextNormal) {
         await normalRound();
