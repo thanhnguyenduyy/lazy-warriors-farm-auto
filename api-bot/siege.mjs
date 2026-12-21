@@ -70,9 +70,32 @@ export function createSiege({ api, log, settings, getState, name, sleep, inWindo
     return top;
   }
 
+  // Thẻ xem động phủ (game thêm 21/12/2026): GET trả "pass" = "<hạn ms>.<chữ ký>" (~10 phút), mọi POST phá / trộm / đốt phù phải mang theo, không thì "Phiên xem động phủ đã hết"
+  const passes = new Map(); // id động phủ -> thẻ mới nhất
+  const passLeft = (id) => (passes.has(id) ? Number(passes.get(id).split(".")[0]) - (Date.now() + clockOff) : -1);
+  /** Thẻ còn dưới margin ms (hoặc chưa có) -> xem lại động phủ để xin thẻ mới */
+  async function ensurePass(p, margin = 30_000) {
+    if (!(passLeft(p.id) > margin)) await view(p);
+  }
+  /** POST lên động phủ p kèm thẻ; thẻ hết giữa chừng thì xin lại 1 lần rồi gửi lại */
+  async function caveAct(p, body) {
+    await ensurePass(p);
+    for (let again = 0; ; again += 1) {
+      try {
+        const data = await api("POST", `/api/farm/xian/cave/${p.id}`, { ...body, pass: passes.get(p.id) });
+        if (data?.pass) passes.set(p.id, data.pass);
+        return data;
+      } catch (error) {
+        if (again >= 1 || !/Phiên xem/i.test(error.message)) throw error;
+        await view(p);
+      }
+    }
+  }
+
   async function view(p) {
     const v = await api("GET", `/api/farm/xian/cave/${p.id}`);
     if (v.now) clockOff = v.now - Date.now();
+    if (v.pass) passes.set(p.id, v.pass);
     const c = v.cave || {};
     if (!c.hidden && Array.isArray(c.field)) {
       seen[p.name] = {
@@ -134,7 +157,7 @@ export function createSiege({ api, log, settings, getState, name, sleep, inWindo
     const stealOne = async (plot) => {
       for (let tries = 0; ; tries += 1) {
         try {
-          return await api("POST", `/api/farm/xian/cave/${p.id}`, { type: "steal", plot });
+          return await caveAct(p, { type: "steal", plot });
         } catch (error) {
           if (tries >= 4 || !/nhanh quá|chưa chín|được trộm trước — còn 0:0[01]/i.test(error.message)) throw error;
           await sleep(350 + tries * 150);
@@ -180,6 +203,7 @@ export function createSiege({ api, log, settings, getState, name, sleep, inWindo
     const wait = readyAt - clockOff - Date.now() + firstDelay();
     const t = (ms) => new Date(ms).toLocaleTimeString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh" });
     log(`[TRỘM] Hẹn ${p.name}: ${fresh.length} ${herbName(fresh[0][1].herb)} lúc ${t(readyAt)}`);
+    setTimeout(() => ensurePass(p, 90_000).catch(() => {}), Math.max(0, wait - 5000)); // có sẵn thẻ còn hạn trước giờ chín, khỏi mất ~100 ms xin thẻ lúc trộm
     setTimeout(() => {
       exclusive(() => stealPlots(p, fresh, " đúng giờ chín"))
         .catch((error) => log(`[TRỘM] ${p.name}: lỗi hẹn giờ (${error.message})`))
@@ -237,7 +261,7 @@ export function createSiege({ api, log, settings, getState, name, sleep, inWindo
     const cd = S(catalog).cooldownMs;
     if (plan.burn) {
       try {
-        const data = await api("POST", `/api/farm/xian/cave/${p.id}`, { type: "burn" });
+        const data = await caveAct(p, { type: "burn" });
         log(`[PHÁ TRẬN] Mình → ${p.name}: đốt Phá Trận Phù`);
       } catch (error) {
         log(`[PHÁ TRẬN] ${p.name}: đốt phù lỗi (${error.message}), bỏ qua`);
@@ -251,7 +275,7 @@ export function createSiege({ api, log, settings, getState, name, sleep, inWindo
       last = Date.now();
       let data;
       try {
-        data = await api("POST", `/api/farm/xian/cave/${p.id}`, { type: "siege" });
+        data = await caveAct(p, { type: "siege" });
       } catch (error) {
         if (/hồi chiêu/i.test(error.message)) {
           last = Date.now() - cd + 100;
