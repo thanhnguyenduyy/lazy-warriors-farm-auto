@@ -142,6 +142,8 @@ export function createSiege({ api, log, settings, getState, name, sleep, inWindo
       }
     };
     let n = 0;
+    const got = new Map(); // tên cây -> số ô trộm được
+    const errs = []; // lý do lỗi
     let beaten = false; // người phá vỡ đang được trộm trước
     for (let i = 0; i < items.length && !beaten; i += 2) {
       if (i) await sleep(stealGap());
@@ -151,13 +153,16 @@ export function createSiege({ api, log, settings, getState, name, sleep, inWindo
         const [plot, f] = pair[j];
         if (r.status === "fulfilled") {
           n += 1;
-          log(`[TRỘM] ${p.name} ô ${plot + 1} (${herbName(f.herb)})${note}${r.value?.msg ? ` → ${r.value.msg}` : ""}`);
+          got.set(herbName(f.herb), (got.get(herbName(f.herb)) || 0) + 1);
         } else {
           if (/được trộm trước/i.test(r.reason?.message)) beaten = true;
-          log(`[TRỘM] ${p.name} ô ${plot + 1} lỗi: ${r.reason?.message}`);
+          errs.push(r.reason?.message || "lỗi");
         }
       });
     }
+    // 1 dòng ngắn mỗi lượt: mình trộm của ai, được gì (lỗi thì ghi lý do đầu tiên)
+    if (n) log(`[TRỘM] Mình → ${p.name}: ${[...got].map(([h, c]) => `${c} ${h}`).join(", ")}`);
+    if (errs.length) log(`[TRỘM] Mình → ${p.name}: lỗi ${errs.length} ô (${errs[0]})`);
     stats.stolen += n;
     if (beaten) {
       const v = await view(p); // lấy giờ hết ưu tiên rồi hẹn trộm lại
@@ -174,10 +179,10 @@ export function createSiege({ api, log, settings, getState, name, sleep, inWindo
     keys.forEach((k) => scheduled.add(k));
     const wait = readyAt - clockOff - Date.now() + firstDelay();
     const t = (ms) => new Date(ms).toLocaleTimeString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh" });
-    log(`[TRỘM] Hẹn trộm ${p.name} ô ${fresh.map(([plot]) => plot + 1).join(", ")} (${herbName(fresh[0][1].herb)}) lúc ${t(readyAt)} (trận mở tới ${t(openUntil)}).`);
+    log(`[TRỘM] Hẹn ${p.name}: ${fresh.length} ${herbName(fresh[0][1].herb)} lúc ${t(readyAt)}`);
     setTimeout(() => {
       exclusive(() => stealPlots(p, fresh, " đúng giờ chín"))
-        .catch((error) => log(`[TRỘM] ${p.name} (hẹn giờ) lỗi: ${error.message}`))
+        .catch((error) => log(`[TRỘM] ${p.name}: lỗi hẹn giờ (${error.message})`))
         .finally(() => setTimeout(() => keys.forEach((k) => scheduled.delete(k)), 60_000));
     }, Math.max(0, wait));
   }
@@ -194,16 +199,16 @@ export function createSiege({ api, log, settings, getState, name, sleep, inWindo
     if (timers.has(key)) return;
     timers.add(key);
     const at = Math.max(readyAt - WINDOW_MS, notBefore);
-    log(`[PHÁ TRẬN] ${p.name}: ruộng chín ${hhmm(readyAt)} → hẹn phá lúc ${hhmm(at)} (đánh xong là mình được trộm trước).`);
+    if (notBefore) log(`[PHÁ TRẬN] ${p.name}: hẹn phá lúc ${hhmm(at)} (ruộng chín ${hhmm(readyAt)})`);
     setTimeout(() => {
       exclusive(async () => {
         if (!settings.tasks.siege || !autoActive() || fighting()) return;
         const v = await view(p);
         const a = v.cave.array || {};
         const r = await handle(v, { doBreak: true, doSteal: settings.tasks.steal, timed: true });
-        log(`[PHÁ TRẬN] Phá đúng giờ ${p.name} (độ bền ${a.hp}/${a.max})${r.broke ? " → đã phá" : r.why ? ` → không phá (${r.why})` : ""}${r.stolen ? `, trộm ${r.stolen} ô` : ""}.`);
+        if (!r.broke && r.why) log(`[PHÁ TRẬN] ${p.name}: không phá được (${r.why})`);
       })
-        .catch((error) => log(`[PHÁ TRẬN] Phá đúng giờ ${p.name} lỗi: ${error.message}`))
+        .catch((error) => log(`[PHÁ TRẬN] ${p.name}: lỗi (${error.message})`))
         .finally(() => setTimeout(() => timers.delete(key), 60_000));
     }, Math.max(0, at - clockOff - Date.now()));
   }
@@ -219,9 +224,9 @@ export function createSiege({ api, log, settings, getState, name, sleep, inWindo
         if (!settings.tasks.siege || !autoActive()) return;
         const v = await view(p);
         const r = await handle(v, { doBreak: true, doSteal: settings.tasks.steal, urgent: true });
-        log(`[PHÁ TRẬN] Quay lại ${p.name} sau khi hết giữ trận${r.broke ? " → đã phá" : r.why ? ` → chưa phá (${r.why})` : ""}${r.stolen ? `, trộm ${r.stolen} ô` : ""}.`);
+        if (!r.broke && r.why) log(`[PHÁ TRẬN] ${p.name}: chưa phá được (${r.why})`);
       })
-        .catch((error) => log(`[PHÁ TRẬN] Quay lại ${p.name} lỗi: ${error.message}`))
+        .catch((error) => log(`[PHÁ TRẬN] ${p.name}: lỗi (${error.message})`))
         .finally(() => setTimeout(() => retries.delete(key), 60_000));
     }, Math.max(0, until - clockOff - Date.now() + 200));
   }
@@ -233,13 +238,12 @@ export function createSiege({ api, log, settings, getState, name, sleep, inWindo
     if (plan.burn) {
       try {
         const data = await api("POST", `/api/farm/xian/cave/${p.id}`, { type: "burn" });
-        log(`[PHÁ TRẬN] Đốt Phá Trận Phù ở ${p.name} (×${S(catalog).talisman.mul})${data.msg ? ` → ${data.msg}` : ""}`);
+        log(`[PHÁ TRẬN] Mình → ${p.name}: đốt Phá Trận Phù`);
       } catch (error) {
-        log(`[PHÁ TRẬN] Đốt phù ở ${p.name} lỗi: ${error.message} — bỏ qua trận này.`);
+        log(`[PHÁ TRẬN] ${p.name}: đốt phù lỗi (${error.message}), bỏ qua`);
         return "stop";
       }
     }
-    log(`[PHÁ TRẬN] Đánh ${p.name}: độ bền ${v.cave.array.hp}, ${plan.hits} đòn × ${plan.dmg}${plan.burn ? " (có phù)" : ""}.`);
     let last = 0;
     for (let i = 0; i < plan.hits + 4; i += 1) {
       const wait = last + cd + 60 - Date.now();
@@ -253,17 +257,17 @@ export function createSiege({ api, log, settings, getState, name, sleep, inWindo
           last = Date.now() - cd + 100;
           continue;
         }
-        log(`[PHÁ TRẬN] ${p.name} lỗi: ${error.message}`);
+        log(`[PHÁ TRẬN] ${p.name}: lỗi (${error.message})`);
         return "stop";
       }
       const hit = data.hit || {};
       if (hit.broke) {
         stats.broke += 1;
-        log(`[PHÁ TRẬN] PHÁ VỠ trận ${p.name}!${data.msg ? ` ${data.msg}` : ""}`);
+        log(`[PHÁ TRẬN] Mình → ${p.name}: phá vỡ (${i + 1} đòn${/\+\d+ cống hiến/.exec(data.msg || "")?.[0] ? `, ${/\+\d+ cống hiến/.exec(data.msg)[0]}` : ""})`);
         return "broke";
       }
       if (hit.hurt) {
-        log(`[PHÁ TRẬN] Bị phản phệ ở ${p.name} — trọng thương ${hit.hurt} phút. Dừng phá.`);
+        log(`[PHÁ TRẬN] Mình → ${p.name}: bị phản phệ, trọng thương ${hit.hurt} phút`);
         return "hurt";
       }
     }
@@ -363,7 +367,7 @@ export function createSiege({ api, log, settings, getState, name, sleep, inWindo
         if (r.broke || r.hurt) state = await freshState(); // linh lực / trọng thương đổi
         if (r.hurt || r.why === "đang trọng thương") break;
         const key = r.why?.replace(/còn \d+/, "");
-        if (r.why && (manual || (r.hold && held.get(v.p.id) !== key))) log(`[PHÁ TRẬN] ${v.p.name}: ${r.hold ? "giữ lại" : "bỏ qua"} (${r.why}).`);
+        if (r.why && (manual || (r.hold && held.get(v.p.id) !== key))) log(`[PHÁ TRẬN] ${v.p.name}: ${r.why}`);
         if (r.hold) held.set(v.p.id, key);
         else held.delete(v.p.id);
       }
@@ -393,9 +397,7 @@ export function createSiege({ api, log, settings, getState, name, sleep, inWindo
       if (!p) continue; // chính mình hoặc ngoài bảng xếp hạng
       stats.chatHits += 1;
       const v = await view(p);
-      const a = v.cave.array || {};
-      const r = await handle(v, { doBreak, doSteal, urgent: true });
-      log(`[PHÁ TRẬN] Chat: ${attacker} bị phản phệ ở ${victim} → độ bền ${a.hp}/${a.max}${r.broke ? " → đã phá" : r.why ? ` → bỏ qua (${r.why})` : ""}${r.stolen ? `, trộm ${r.stolen} ô` : ""}.`);
+      await handle(v, { doBreak, doSteal, urgent: true }); // kết quả đã được ghi ở chỗ phá / trộm
     }
   }
 

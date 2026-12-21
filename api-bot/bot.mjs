@@ -207,7 +207,10 @@ function logHomeEvents(events) {
   for (const e of [...(events || [])].sort((a, b) => a.id - b.id)) {
     if (!HOME_EVENTS.has(e.kind) || seenHomeEvents.has(e.id)) continue;
     seenHomeEvents.add(e.id);
-    log(`[TRỘM] [NHÀ MÌNH] ${fmtTime(e.at)} · ${e.actor} ${e.text}`);
+    // Ngắn gọn: ai làm gì nhà mình, lúc nào ([TRỘM] cho trộm, [PHÁ TRẬN] cho đánh / phá trận)
+    const act = e.kind === "xbreak" ? "phá trận" : e.kind === "xhit" ? "đánh trận" : e.kind === "xcounter" ? "bị phản phệ" : String(e.text || "trộm").replace(/\s*(ở\s+)?(động phủ )?của bạn/g, "").trim();
+    const at = new Date(e.at).toLocaleTimeString("vi-VN", { timeZone: TZ });
+    log(`[${e.kind === "xsteal" ? "TRỘM" : "PHÁ TRẬN"}] Nhà mình ← ${e.actor} ${act} (${at})`);
   }
 }
 const X = () => catalog.XIAN;
