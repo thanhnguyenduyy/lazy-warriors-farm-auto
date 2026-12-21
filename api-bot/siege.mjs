@@ -9,12 +9,16 @@
 // Trộm: phá xong trộm liền mọi ô chín cùng lúc; động phủ đang mở -> trộm cùng lúc; ô sắp chín trước khi trận đóng -> hẹn giờ trộm.
 // Linh điền người khác chỉ thấy khi trận đang mở -> ghi lại "lần thấy gần nhất" để xem trên trang điều khiển.
 
-// Động phủ đã biết giờ chín (thấy lúc trận mở) và chín trong HOLD_MS tới -> giữ lại, phá trước giờ chín LEAD_MS
-// để trận mở đúng lúc chín: vừa có cống hiến vừa trộm được. Còn lại: phá ngay lấy cống hiến.
-// Trận mở 10 phút -> phá trước ~8 phút (người khác hay phá trước giờ chín vài phút; phá sớm để giành trước).
+// Động phủ đã biết giờ chín (thấy lúc trận mở) và chín trong HOLD_MS tới -> giữ lại, phá đúng ~WINDOW_MS trước giờ chín
+// để mình được trộm trước trọn giờ chín (xem WINDOW_MS). Nhà 1 đòn mà chín còn xa (> LEAD_MS): phá ngay lấy cống hiến.
 // Linh lực ít: phá lấy cống hiến không được tiêu vào phần để dành cho động phủ sắp chín (RESERVE_MS tới).
 const HOLD_MS = 3 * 3600_000;
 const LEAD_MS = 8 * 60_000;
+// Nhà sắp chín: bắt đầu phá đúng ~WINDOW_MS trước giờ chín (≤ 1 phút) -> xong là mình được trộm trước stealFirstSec (60 giây) phủ trọn giờ chín,
+// không ai chen vào được (user 20/12/2026). Trận này chịu tới 4 đòn; phá lấy cống hiến vẫn ≤ 2 đòn.
+const WINDOW_MS = 50_000;
+const STEAL_HITS = 4;
+const BASE_HITS = 2;
 const RESERVE_MS = 60 * 60_000;
 const RESERVE_QI = 2;
 // Trộm 2 ô cùng lúc: cặp đầu đúng giờ chín, cặp sau cách 1 giây
@@ -81,7 +85,7 @@ export function createSiege({ api, log, settings, getState, name, sleep, inWindo
   }
 
   /** Cách phá 1 trận: { hits, burn, dmg } hoặc { skip } */
-  function planFor(v, x, catalog) {
+  function planFor(v, x, catalog, maxHits = BASE_HITS) {
     const a = v.cave.array || {};
     const T = S(catalog).talisman;
     // Máy chủ trả sẵn sức đánh vào ĐÚNG động phủ này (cave.dmg / dmgLit): phá tu sĩ cảnh giới thấp hơn chỉ ×1,5 thay vì ×3
@@ -97,14 +101,14 @@ export function createSiege({ api, log, settings, getState, name, sleep, inWindo
     if (a.hp <= base) return { hits: 1, burn: false, dmg: base };
     if (lit && a.hp <= boosted) return { hits: 1, burn: false, dmg: boosted };
     if (a.hp <= boosted && settings.siegeTalisman && phuCount(x, catalog) > 0) return { hits: 1, burn: true, dmg: boosted };
-    if (lit && a.hp <= 2 * boosted) return { hits: Math.ceil(a.hp / boosted), burn: false, dmg: boosted };
-    if (a.hp <= 2 * base) return { hits: Math.ceil(a.hp / base), burn: false, dmg: base };
-    if (a.hp <= 2 * boosted) {
+    if (lit && a.hp <= maxHits * boosted) return { hits: Math.ceil(a.hp / boosted), burn: false, dmg: boosted };
+    if (a.hp <= maxHits * base) return { hits: Math.ceil(a.hp / base), burn: false, dmg: base };
+    if (a.hp <= maxHits * boosted) {
       if (!settings.siegeTalisman) return { skip: `độ bền ${a.hp} cần phù (đang tắt dùng phù)` };
       if (phuCount(x, catalog) < 1) return { skip: `độ bền ${a.hp} cần phù — hết Phá Trận Phù` };
       return { hits: Math.ceil(a.hp / boosted), burn: true, dmg: boosted };
     }
-    return { skip: `độ bền ${a.hp} > 2 đòn` };
+    return { skip: `độ bền ${a.hp} > ${maxHits} đòn` };
   }
 
   /** Trộm các ô chín (song song) + hẹn giờ các ô chín trước khi trận đóng */
@@ -178,24 +182,30 @@ export function createSiege({ api, log, settings, getState, name, sleep, inWindo
     }, Math.max(0, wait));
   }
 
-  /** Ô chín ngay sau khi trận đóng -> hẹn phá lại đúng lúc trận đóng (độ bền về 50%) rồi trộm */
-  const rebreaks = new Set();
+  /** Ô chín ngay sau khi trận đóng -> hẹn phá đúng ~1 phút trước giờ chín (nhưng không sớm hơn lúc trận đóng) rồi trộm */
   function scheduleRebreak(p, openUntil, readyAt) {
-    const key = `${p.id}:${openUntil}`;
-    if (rebreaks.has(key)) return;
-    rebreaks.add(key);
-    log(`[PHÁ TRẬN] ${p.name}: ruộng chín ${hhmm(readyAt)} sau khi trận đóng (${hhmm(openUntil)}) → hẹn phá lại lúc trận đóng.`);
+    scheduleTimed(p, readyAt, openUntil + 400);
+  }
+
+  /** Hẹn phá đúng WINDOW_MS trước giờ chín readyAt (không sớm hơn notBefore): đánh ≤ 4 đòn xong là mình được trộm trước phủ giờ chín */
+  const timers = new Set();
+  function scheduleTimed(p, readyAt, notBefore = 0) {
+    const key = `${p.id}:${readyAt}`;
+    if (timers.has(key)) return;
+    timers.add(key);
+    const at = Math.max(readyAt - WINDOW_MS, notBefore);
+    log(`[PHÁ TRẬN] ${p.name}: ruộng chín ${hhmm(readyAt)} → hẹn phá lúc ${hhmm(at)} (đánh xong là mình được trộm trước).`);
     setTimeout(() => {
       exclusive(async () => {
-        if (!settings.tasks.siege || !autoActive()) return;
+        if (!settings.tasks.siege || !autoActive() || fighting()) return;
         const v = await view(p);
         const a = v.cave.array || {};
-        const r = await handle(v, { doBreak: true, doSteal: true });
-        log(`[PHÁ TRẬN] Phá lại ${p.name} (độ bền ${a.hp}/${a.max})${r.broke ? " → đã phá" : r.why ? ` → không phá (${r.why})` : ""}${r.stolen ? `, trộm ${r.stolen} ô` : ""}.`);
+        const r = await handle(v, { doBreak: true, doSteal: settings.tasks.steal, timed: true });
+        log(`[PHÁ TRẬN] Phá đúng giờ ${p.name} (độ bền ${a.hp}/${a.max})${r.broke ? " → đã phá" : r.why ? ` → không phá (${r.why})` : ""}${r.stolen ? `, trộm ${r.stolen} ô` : ""}.`);
       })
-        .catch((error) => log(`[PHÁ TRẬN] Phá lại ${p.name} lỗi: ${error.message}`))
-        .finally(() => setTimeout(() => rebreaks.delete(key), 60_000));
-    }, Math.max(0, openUntil - clockOff - Date.now() + 400));
+        .catch((error) => log(`[PHÁ TRẬN] Phá đúng giờ ${p.name} lỗi: ${error.message}`))
+        .finally(() => setTimeout(() => timers.delete(key), 60_000));
+    }, Math.max(0, at - clockOff - Date.now()));
   }
 
   /** Người khác đang giữ trận -> xem lại đúng lúc hết giữ */
@@ -279,10 +289,15 @@ export function createSiege({ api, log, settings, getState, name, sleep, inWindo
     }
     return best;
   }
-  const hhmm = (t) => new Date(t).toLocaleTimeString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh", hour: "2-digit", minute: "2-digit" });
+  /** Số đòn chịu bỏ ra: nhà có ruộng chín trong LEAD_MS tới -> 4 (phá để được trộm trước); còn lại 2 (phá lấy cống hiến) */
+  function maxHitsFor(v) {
+    const at = ripeSoon(v.p, v.now);
+    return at && at - v.now <= LEAD_MS ? STEAL_HITS : BASE_HITS;
+  }
+  const hhmm = (t) => new Date(t).toLocaleTimeString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh", hour: "2-digit", minute: "2-digit", second: "2-digit" });
 
   /** Xem 1 động phủ đã có view: mở -> trộm; đóng + đủ điều kiện -> phá rồi trộm. manual = bấm tay (không chờ giờ chín). */
-  async function handle(v, { doBreak, doSteal, manual = false, urgent = false, state = null }) {
+  async function handle(v, { doBreak, doSteal, manual = false, urgent = false, timed = false, state = null }) {
     const { x, now, catalog } = state || (await quickState());
     if (v.cave.block) return { stolen: 0, broke: false };
     if (isOpen(v.cave.array || {}, v.now)) return { stolen: doSteal ? await stealOpen(v) : 0, broke: false };
@@ -293,15 +308,20 @@ export function createSiege({ api, log, settings, getState, name, sleep, inWindo
       scheduleUnlock(v.p, locked);
       return { stolen: 0, broke: false, why: `${v.cave.lock.name} đang giữ trận tới ${new Date(locked).toLocaleTimeString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh" })}`, hold: true };
     }
-    const plan = planFor(v, x, catalog);
+    const ripe = manual ? null : ripeSoon(v.p, v.now);
+    const plan = planFor(v, x, catalog, timed || maxHitsFor(v) > BASE_HITS ? STEAL_HITS : BASE_HITS);
     if (plan.skip) return { stolen: 0, broke: false, why: plan.skip };
-    const oneHit = plan.hits === 1; // 1 đòn là vỡ -> phá liền, không giữ / không để dành
-    const ripe = manual || oneHit ? null : ripeSoon(v.p, v.now);
-    // urgent (chat: có người đang đánh trận này): không chờ giờ chín — chờ thì họ phá mất
-    if (ripe && !urgent && v.now < ripe - LEAD_MS) return { stolen: 0, broke: false, why: `chờ ruộng chín ${hhmm(ripe)} — phá lúc ${hhmm(ripe - LEAD_MS)}`, hold: true };
+    const oneHit = plan.hits === 1;
+    // Nhà sắp chín: chờ tới ~WINDOW_MS trước giờ chín mới phá (hẹn giờ chính xác, không đợi lượt quét 30 giây).
+    // 1 đòn mà chín còn xa (> LEAD_MS) thì phá liền lấy cống hiến như cũ.
+    // urgent (chat: có người đang đánh trận này): không chờ — chờ thì họ phá mất
+    if (ripe && !urgent && !timed && v.now < ripe - WINDOW_MS && (!oneHit || ripe - v.now <= LEAD_MS)) {
+      scheduleTimed(v.p, ripe);
+      return { stolen: 0, broke: false, why: `chờ ruộng chín ${hhmm(ripe)} — phá lúc ${hhmm(ripe - WINDOW_MS)}`, hold: true };
+    }
     const qi = x.qiLeft ?? 0;
     if (qi < plan.hits) return { stolen: 0, broke: false, why: `${ripe ? "tới giờ phá nhưng " : ""}cần ${plan.hits} linh lực, còn ${qi}`, hold: Boolean(ripe) };
-    if (!manual && !ripe && !oneHit) {
+    if (!manual && !ripe && !oneHit && !timed) {
       const soon = reservedFor(v.p, v.now);
       if (soon && qi - plan.hits < RESERVE_QI) return { stolen: 0, broke: false, why: `để dành linh lực cho ${soon.who} chín ${hhmm(soon.at)}`, hold: true };
     }
@@ -322,7 +342,7 @@ export function createSiege({ api, log, settings, getState, name, sleep, inWindo
     const open = views.filter((v) => !v.cave.block && isOpen(v.cave.array || {}, v.now));
     const closed = views
       .filter((v) => !v.cave.block && !isOpen(v.cave.array || {}, v.now) && (v.cave.array?.hp ?? 0) > 0)
-      .map((v) => ({ v, plan: planFor(v, x, catalog) }))
+      .map((v) => ({ v, plan: planFor(v, x, catalog, maxHitsFor(v)) }))
       .filter((c) => !c.plan.skip)
       .sort((a, b) => a.plan.hits - b.plan.hits || a.plan.burn - b.plan.burn || a.v.cave.array.hp - b.v.cave.array.hp);
     if (manual) {
@@ -431,7 +451,7 @@ export function createSiege({ api, log, settings, getState, name, sleep, inWindo
         if (!live.length) plan = "ruộng trống — phá ngay lấy cống hiến";
         else if (!left.length) plan = "đã trộm / hết phần";
         else if (next <= now) plan = s.openUntil > now ? "ĐANG MỞ — trộm" : "đã chín (có thể chủ đã thu)";
-        else if (next - now <= HOLD_MS) plan = `phá lúc ${hhmm(next - LEAD_MS)} rồi trộm`;
+        else if (next - now <= HOLD_MS) plan = `phá lúc ${hhmm(next - WINDOW_MS)} rồi trộm`;
         else plan = "chín quá 3 giờ nữa — phá ngay lấy cống hiến";
         return { who, id: ids[who], at: s.at, openUntil: s.openUntil, next, herbs: Object.entries(herbs).map(([h, n]) => `${n} ${herbName(h)}`).join(", "), plan };
       })
