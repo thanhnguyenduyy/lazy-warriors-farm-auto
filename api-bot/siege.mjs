@@ -230,7 +230,6 @@ export function createSiege({ api, log, settings, getState, name, sleep, inWindo
         const v = await view(p);
         const a = v.cave.array || {};
         const r = await handle(v, { doBreak: true, doSteal: settings.tasks.steal, timed: true });
-        if (!r.broke && r.why) log(`[PHÁ TRẬN] ${p.name}: không phá được (${r.why})`);
       })
         .catch((error) => log(`[PHÁ TRẬN] ${p.name}: lỗi (${error.message})`))
         .finally(() => setTimeout(() => timers.delete(key), 60_000));
@@ -248,7 +247,6 @@ export function createSiege({ api, log, settings, getState, name, sleep, inWindo
         if (!settings.tasks.siege || !autoActive()) return;
         const v = await view(p);
         const r = await handle(v, { doBreak: true, doSteal: settings.tasks.steal, urgent: true });
-        if (!r.broke && r.why) log(`[PHÁ TRẬN] ${p.name}: chưa phá được (${r.why})`);
       })
         .catch((error) => log(`[PHÁ TRẬN] ${p.name}: lỗi (${error.message})`))
         .finally(() => setTimeout(() => retries.delete(key), 60_000));
@@ -262,7 +260,6 @@ export function createSiege({ api, log, settings, getState, name, sleep, inWindo
     if (plan.burn) {
       try {
         const data = await caveAct(p, { type: "burn" });
-        log(`[PHÁ TRẬN] Mình → ${p.name}: đốt Phá Trận Phù`);
       } catch (error) {
         log(`[PHÁ TRẬN] ${p.name}: đốt phù lỗi (${error.message}), bỏ qua`);
         return "stop";
@@ -391,7 +388,7 @@ export function createSiege({ api, log, settings, getState, name, sleep, inWindo
         if (r.broke || r.hurt) state = await freshState(); // linh lực / trọng thương đổi
         if (r.hurt || r.why === "đang trọng thương") break;
         const key = r.why?.replace(/còn \d+/, "");
-        if (r.why && (manual || (r.hold && held.get(v.p.id) !== key))) log(`[PHÁ TRẬN] ${v.p.name}: ${r.why}`);
+        if (r.why && manual) log(`[PHÁ TRẬN] ${v.p.name}: ${r.why}`);
         if (r.hold) held.set(v.p.id, key);
         else held.delete(v.p.id);
       }

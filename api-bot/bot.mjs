@@ -50,6 +50,7 @@ const settings = {
     furnace: on("TASK_FURNACE"), // Mở lò + luyện đan
     trek: on("TASK_TREK"), // Tầm bảo
     zoo: on("TASK_ZOO"), // Thú viên: thu sản vật + cho ăn
+    tower: on("TASK_TOWER"), // Thông Thiên Tháp: quét nhanh miễn phí mỗi ngày + leo tầng (thua không mất gì, không giới hạn lượt)
     forge: on("TASK_FORGE"), // Khí lô: tự rèn theo hàng đợi settings.forgeQueue
     secret: on("TASK_SECRET", false), // Bí cảnh: vào hết lượt mỗi ngày (miễn phí + lượt thêm dùng Truyền Tống Phù) — mặc định TẮT
     boss: on("TASK_BOSS"), // Boss Tiên giới 20:30
@@ -176,7 +177,7 @@ async function api(method, url, body, retried = false) {
 }
 
 /** Gửi thao tác trong game. settings.dryRun chỉ in ra. Trả về true nếu thành công. */
-async function act(action, label) {
+async function act(action, label, quietError = null) {
   if (settings.dryRun) {
     log(`[DỰ ĐỊNH] ${label}  ${JSON.stringify(action)}`);
     return false;
@@ -186,7 +187,7 @@ async function act(action, label) {
     log(`[LÀM] ${label}${data.msg ? ` → ${data.msg}` : ""}`);
     return true;
   } catch (error) {
-    log(`[LỖI] ${label}: ${error.message}`);
+    if (!quietError?.test(error.message)) log(`[LỖI] ${label}: ${error.message}`);
     return false;
   }
 }
@@ -201,7 +202,7 @@ async function getState() {
 }
 // ---------- Tin động phủ: ai phá trận / trộm nhà mình (chỉ ghi log) ----------
 // Lần đọc đầu ghi luôn các tin game còn giữ (kể cả trước lúc bot khởi động), sau đó chỉ ghi tin mới.
-const HOME_EVENTS = new Set(["xsteal", "xbreak", "xcounter", "xhit"]);
+const HOME_EVENTS = new Set(["xsteal"]); // user 24/12/2026: người khác phá / đánh trận nhà mình không cần ghi log, chỉ ghi trộm
 const seenHomeEvents = new Set();
 function logHomeEvents(events) {
   for (const e of [...(events || [])].sort((a, b) => a.id - b.id)) {
@@ -427,7 +428,51 @@ async function doFurnace(x, now) {
   await act({ type: "xianBrew", pill: pillId }, `Luyện ${pill.name}${note}`);
 }
 
+// ---------- Thông Thiên Tháp (user 24/12/2026) ----------
+// Luật (game): không giới hạn lượt, bại không mất gì; "quét nhanh" nhận quà theo tầng cao nhất, mỗi ngày T.sweep.free lượt miễn phí.
+// KHÔNG tự mua thêm lượt quét bằng linh thạch (user dặn) -> chỉ gọi sweep khi chưa dùng hết lượt miễn phí, không gửi `pay`.
+// Leo tầng: climb = tự đánh liên tục tới khi bại. Bại thì chỉ thử lại khi sức mạnh đổi (stats / sát thương) hoặc sau 6 giờ.
+const TOWER_URL = "/api/farm/xian/tower";
+const towerState = { sweepDay: "", climbSig: "", climbAt: 0 };
+async function doTower(x, now) {
+  const T = X().tower;
+  if (!x.tower || !T) return;
+  const day = new Date(now).toLocaleDateString("en-CA", { timeZone: TZ });
+  const free = T.sweep?.free ?? 0;
+  if (x.tower.top > 0 && towerState.sweepDay !== day && (x.tower.sweep || 0) < free) {
+    if (settings.dryRun) log(`[DỰ ĐỊNH] [THÁP] Quét nhanh miễn phí (tầng cao nhất ${x.tower.top}).`);
+    else {
+      for (let i = x.tower.sweep || 0; i < free; i += 1) {
+        try {
+          await api("POST", TOWER_URL, { op: "sweep" });
+          log(`[THÁP] Quét nhanh miễn phí (tầng cao nhất ${x.tower.top}).`);
+        } catch (error) {
+          if (!/nhanh quá/i.test(error.message)) log(`[LỖI] [THÁP] Quét nhanh: ${error.message}`);
+          break;
+        }
+        await sleep(1_200);
+      }
+      towerState.sweepDay = day;
+    }
+  }
+  const sig = `${x.tower.top}|${JSON.stringify(x.stats ?? null)}|${armSig(x)}`;
+  if (sig === towerState.climbSig && Date.now() - towerState.climbAt < 6 * 3_600_000) return;
+  if (settings.dryRun) return void log(`[DỰ ĐỊNH] [THÁP] Leo tầng (đang ở ${x.tower.top}, kế tiếp ${x.tower.next}).`);
+  const before = x.tower.top;
+  try {
+    await api("POST", TOWER_URL, { op: "climb" });
+  } catch (error) {
+    if (!/nhanh quá/i.test(error.message)) log(`[LỖI] [THÁP] Leo tầng: ${error.message}`);
+    return;
+  }
+  const after = (await getState()).x?.tower?.top ?? before;
+  if (after > before) log(`[THÁP] Leo từ tầng ${before} lên tầng ${after}.`);
+  towerState.climbSig = `${after}|${JSON.stringify(x.stats ?? null)}|${armSig(x)}`;
+  towerState.climbAt = Date.now();
+}
+
 let zooWarn = "";
+let nestRetryAt = 0;
 /** Thú viên: chuồng xong -> Thu hết; chuồng trống (đói) -> Cho ăn hết (nếu đủ thức ăn); ổ ấp nở -> nhận */
 async function doZoo(x, now) {
   if (!x.zoo || !x.pets?.length) return;
@@ -436,9 +481,10 @@ async function doZoo(x, now) {
     const ok = await act({ type: "xianPetTakeAll" }, `Thú viên: thu ${ripe.map((p) => name("pets", p.id)).join(", ")}`);
     if (ok) ({ x, now } = await getState());
   }
-  if (x.nest?.hatchAt && now >= x.nest.hatchAt) {
-    const ok = await act({ type: "xianNestTake" }, "Thú viên: nhận thú vừa nở");
+  if (x.nest?.hatchAt && now >= x.nest.hatchAt && Date.now() >= nestRetryAt) {
+    const ok = await act({ type: "xianNestTake" }, "Thú viên: nhận thú vừa nở", /Hết chuồng/i); // chuồng đầy: im lặng, chờ người dọn
     if (ok) ({ x, now } = await getState());
+    else if (!settings.dryRun) nestRetryAt = Date.now() + 10 * 60_000; // chuồng đầy: 10 phút sau mới thử lại, khỏi spam log
   }
   const idle = x.pets.filter((p) => p.readyAt == null);
   if (!idle.length) return void (zooWarn = "");
@@ -786,6 +832,7 @@ async function xianRound(readOnly = false) {
     ["furnace", doFurnace],
     ["trek", doTrek],
     ["zoo", doZoo],
+    ["tower", doTower],
     ["forge", doForge],
     ["secret", doSecret],
     ["hunt", doHunt],

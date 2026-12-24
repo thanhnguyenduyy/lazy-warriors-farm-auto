@@ -21,6 +21,7 @@ export const LOWER_TASKS = {
   diner: "Quán ăn (phục vụ khách đủ món)",
   orders: "Dân làng (giao đơn hàng đủ đồ)",
   claims: "Nhận thưởng (điểm danh, nhiệm vụ ngày + mở hộp, thành tựu, mùa giải)",
+  sell: "Bán dư (chỉ thành phẩm xưởng; giữ đủ cho xưởng, chuồng, khay, đơn hàng, khách quán ăn)",
   boss: "Boss Hạ Giới (Thần thú 20:00 — đánh hết trận, tự cầm vũ khí khắc hệ)",
 };
 
@@ -31,8 +32,9 @@ export function defaultLowerSettings() {
   return {
     enabled: true,
     tasks: Object.fromEntries(
-      Object.keys(LOWER_TASKS).map((k) => [k, !["shroom", "orders"].includes(k)]),
+      Object.keys(LOWER_TASKS).map((k) => [k, !["shroom"].includes(k)]),
     ),
+    sellKeep: 10, // bán dư: mỗi thành phẩm luôn giữ lại thêm ngần này cái (ngoài phần xưởng / đơn hàng / khách cần)
     crop: "auto", // auto = gieo cây đang thiếu (xưởng, chuồng, khay cần) trước, còn lại gieo cây lời nhất mỗi giờ
     flower: "auto",
     fish: "auto",
@@ -344,6 +346,33 @@ export function createLower({ api, act, log, settings }) {
     }
   }
 
+  /**
+   * Bán dư (user 24/12/2026): chỉ bán THÀNH PHẨM xưởng (khóa RECIPES), không đụng thuốc / phân bón, vật liệu, nông sản thô.
+   * Giữ lại = nhu cầu 2 ngày (demand: xưởng, chuồng, khay, đơn hàng, khách quán ăn) + sellKeep.
+   * Giá chợ hôm nay thấp (< 0.9) thì để mai. Lệnh sellMany: thiếu 1 món là server huỷ cả lệnh -> gửi đúng số đang có.
+   */
+  async function sell() {
+    await refresh();
+    const need = demand();
+    const keep = Math.max(0, Number(L().sellKeep) || 0);
+    const items = {};
+    let total = 0;
+    for (const id of Object.keys(C.RECIPES || {})) {
+      const price = C.ITEMS?.[id]?.price;
+      const n = Math.floor((me.barn[id] || 0) - Math.ceil(need[id] || 0) - keep);
+      if (!price || n <= 0 || (me.market?.[id] ?? 1) < 0.9) continue;
+      items[id] = n;
+      total += Math.floor(price * n * (me.priceMul?.[id] ?? 1));
+    }
+    if (!Object.keys(items).length || total < 500) return;
+    const top = Object.entries(items)
+      .sort((a, b) => (C.ITEMS[b[0]].price * b[1]) - (C.ITEMS[a[0]].price * a[1]))
+      .slice(0, 4)
+      .map(([id, n]) => `${itemName(id)} ×${n}`)
+      .join(", ");
+    await doAct({ type: "sellMany", items }, `Bán dư ${Object.keys(items).length} loại (${top}…) → ~+${total.toLocaleString("vi")} xu`);
+  }
+
   /** Nhận thưởng: điểm danh, nhiệm vụ ngày (+ mở hộp khu khi xong hết), thành tựu, bậc mùa giải */
   async function claims() {
     if (me.checkin && !me.checkin.claimed) await doAct({ type: "checkin" }, `Điểm danh (+${me.checkin.reward} xu)`);
@@ -475,7 +504,7 @@ export function createLower({ api, act, log, settings }) {
       // Thần thú: luôn cho ăn + thu; chỉ ấp mới khi đã chọn loài
       await tray("legend");
     },
-    explore, diner, orders, claims,
+    explore, diner, orders, claims, sell,
     boss: async () => {}, // đánh trong vòng lặp chính (bossTick)
   };
 
