@@ -357,7 +357,11 @@ export function createLower({ api, act, log, settings }) {
     const keep = Math.max(0, Number(L().sellKeep) || 0);
     const items = {};
     let total = 0;
+    // Chỉ bán thành phẩm của xưởng bán được: bỏ thuốc (MEDS) + phân bón (vật tư, bán rồi phải mua lại giá gốc) và đồ của xưởng tắt (Thợ mộc, Kim hoàn… làm vật liệu nâng máy / nhà)
+    const owner = {};
+    for (const [kind, m] of Object.entries(C.MACHINES || {})) for (const r of m.recipes || []) owner[r] = kind;
     for (const id of Object.keys(C.RECIPES || {})) {
+      if (!owner[id] || MACHINES_OFF.includes(owner[id]) || C.MEDS?.[id] || id === "fertilizer") continue;
       const price = C.ITEMS?.[id]?.price;
       const n = Math.floor((me.barn[id] || 0) - Math.ceil(need[id] || 0) - keep);
       if (!price || n <= 0 || (me.market?.[id] ?? 1) < 0.9) continue;
