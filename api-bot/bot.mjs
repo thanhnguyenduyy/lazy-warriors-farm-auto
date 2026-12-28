@@ -940,6 +940,17 @@ async function prepBoss(kind, day) {
   }
 }
 
+const TOP_LOG_MS = 10_000; // trong trận: ghi top 3 mỗi 10 giây
+/** "1. A 54.540 (+910/s) · 2. …" — prev = { at, d: {tên: sát thương} } của lần ghi trước để tính tốc độ từng người */
+function topLine(top, prev, at) {
+  const secs = prev ? (at - prev.at) / 1000 : 0;
+  return (top || []).slice(0, 3).map((p, i) => {
+    const before = prev?.d[p.name];
+    const speed = secs > 0 && before !== undefined ? ` (+${Math.round((p.d - before) / secs)}/s)` : "";
+    return `${i + 1}. ${p.name}${p.me ? " (bạn)" : ""} ${p.d}${speed}`;
+  }).join(" · ");
+}
+
 /**
  * Đánh boss nhanh nhất có thể:
  * - Vòng ĐÁNH gửi đòn theo nhịp `gap` (bắt đầu = hồi chiêu), không chờ đọc HP giữa các đòn.
@@ -975,6 +986,16 @@ async function bossFight(kind = "boss", seen = null) {
   let lastSend = 0;
   let lastErr = "";
   const started = Date.now();
+  let topPrev = null; // lần ghi top 3 gần nhất
+
+  function logTop(b, force = false) {
+    const at = Date.now();
+    if (!b?.top?.length || (!force && topPrev && at - topPrev.at < TOP_LOG_MS - 500)) return;
+    const me = b.mine?.rank > 3 ? ` · bạn hạng ${b.mine.rank}: ${b.mine.d}` : "";
+    log(`${F.tag} Top 3 (boss còn ${b.hp}): ${topLine(b.top, topPrev, at)}${me}`);
+    // lưu mọi người trong bảng: ai mới leo lên top 3 vẫn tính được tốc độ
+    topPrev = { at, d: Object.fromEntries(b.top.map((p) => [p.name, p.d])) };
+  }
 
   async function refresh(fetch = true) {
     if (fetch) view = await api("GET", F.url);
@@ -996,6 +1017,7 @@ async function bossFight(kind = "boss", seen = null) {
       const x = lastX || (await getState()).x; // dùng trạng thái đã có (đo trước giờ boss) — vào trận nhanh hơn
       await wieldBest(x, [boss.el], F.tag, `Hệ ${name("elements", boss.el)} — vũ khí mạnh nhất`);
     }
+    logTop(boss);
     if (!lowLogged && boss.max && boss.hp <= boss.max * 0.03) {
       lowLogged = true;
       log(`${F.tag} Boss còn ${boss.hp}/${boss.max} HP — đọc HP mỗi giây, canh đòn kết liễu.`);
@@ -1085,6 +1107,7 @@ async function bossFight(kind = "boss", seen = null) {
   } catch (_error) {}
 
   const end = (await api("GET", F.url)).boss;
+  logTop(end, true); // bảng chốt trận
   if (bossSummaryDone[kind] !== end.day) {
     bossSummaryDone[kind] = end.day;
     const m = end.mine || {};
