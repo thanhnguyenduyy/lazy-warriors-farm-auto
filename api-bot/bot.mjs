@@ -6,6 +6,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { createLower, defaultLowerSettings, LOWER_TASKS } from "./lower.mjs";
 import { createSiege } from "./siege.mjs";
+import { createSectWatch } from "./watch.mjs";
 import { fitModel, keepSamples, planArena, prizeOf, samplesFrom } from "./arena.mjs";
 
 // ---------- Cấu hình ----------
@@ -121,7 +122,7 @@ function log(message) {
   logs.push({ t, m: message });
   if (logs.length > LOG_MAX) logs.splice(0, logs.length - LOG_MAX);
 }
-const LOG_CATS = ["LÀM", "LỖI", "BOSS", "TRỘM", "PHÁ TRẬN", "SĂN", "HẠ GIỚI"];
+const LOG_CATS = ["LÀM", "LỖI", "BOSS", "TRỘM", "PHÁ TRẬN", "SĂN", "TÔNG]", "HẠ GIỚI"];
 const isStatusLine = (m) => /^\[TRẠNG THÁI\]|^\[HẠ GIỚI\] cấp /.test(m); // dòng tóm tắt lặp mỗi lượt
 /** Nhật ký HÔM NAY (giờ VN), mới nhất trước */
 function logsFor({ f, all, n }) {
@@ -1294,6 +1295,7 @@ async function main() {
   log(`[BOT] Bắt đầu. Chế độ: ${settings.dryRun ? "CHỈ ĐỌC" : "LÀM THẬT"}. Tác vụ: ${Object.entries(settings.tasks).filter(([, v]) => v).map(([k]) => k).join(", ")}.`);
   await login();
   await getState();
+  createSectWatch({ api, log }).loop(); // canh Huyền Cơ Các 3 giây một lần (chạy nền)
   siege.loop(); // phá trận + trộm chạy nền (nghe chat ~10 giây, quét mỗi settings.siegeEvery giây)
 
   while (!stopping) {
