@@ -569,6 +569,8 @@ function busyWindows(start) {
   }
   return out;
 }
+/** Đang trong khung giờ boss (20:25–21:35)? Leo tháp nghỉ hẳn, không đánh cũng không đổi vũ khí (user 28/12/2026) */
+const inBossHours = (t) => busyWindows(t).some(([from, to, why]) => why === "giờ boss" && t >= from && t < to);
 // Thời gian rèn: bậc 0 theo ô (vũ khí 3 giờ, giáp 2 giờ…); bậc cao (từ bậc 1) dùng forgeTime.high (4 giờ) — đo thật 13/12/2026
 const forgeDur = (g) => ((g.tier >= 1 && X().forgeTime.high) || X().forgeTime[g.slot] || X().forgeTime.armor) * 1000;
 const forgeOwned = (x, id) => (ROLLED_SLOTS.includes(X().gear[id]?.slot) ? (x.arms || []).some((a) => a.id === id) : (x.gear || []).includes(id));
@@ -1313,7 +1315,7 @@ async function main() {
       if (await act({ type: "xianWield", arm: arm.u }, `[THÁP] Cầm ${name("gear", arm.id)} (chí mạng ${Math.round(arm.crit * 1000) / 10}%, dễ thắng tầng này nhất)`)) x.arm = arm.u;
     },
     rules: () => ({ hits: X().tower?.hits ?? 10, critMul: critMulOf() }),
-    busy: () => !catalog || settings.dryRun || settings.paused || !settings.xianEnabled || !settings.tasks.tower || fightingBoss,
+    busy: () => !catalog || settings.dryRun || settings.paused || !settings.xianEnabled || !settings.tasks.tower || fightingBoss || inBossHours(Date.now()),
     // không đổi vũ khí lúc đang săn (08:00–08:59) hay sát giờ Luận kiếm tối CN: các việc đó tự chọn cây riêng
     canSwap: () => {
       const vn = new Date(Date.now() + 7 * 3_600_000);
