@@ -397,9 +397,28 @@ function herbPlan(x, slots) {
 const HEAL_PILL = "hoi_xuan";
 const pillCount = (x, id) => [].concat(x.pills?.[id] ?? []).reduce((a, n) => a + (Number(n) || 0), 0);
 
+const FURNACE_WAIT_MS = 9_000; // lò chín 9 giây rồi mới mở (user 28/12/2026)
+let furnaceTimer = null;
+/** Hẹn mở lò đúng lúc (vòng chạy thường cách nhau cả phút); mở xong chạy vòng mới để luyện lò kế */
+function scheduleFurnace(ms) {
+  clearTimeout(furnaceTimer);
+  furnaceTimer = setTimeout(async () => {
+    if (settings.paused || !settings.xianEnabled || !settings.tasks.furnace) return;
+    try {
+      const { x, now } = await getState();
+      if (!x.furnace || now < x.furnace.readyAt + FURNACE_WAIT_MS) return; // đã mở / đổi lò
+      await act({ type: "xianTake" }, `Mở lò (${name("pills", x.furnace.pill)})`);
+      runNow();
+    } catch (error) {
+      log(`[LỖI] Mở lò: ${error.message}`);
+    }
+  }, ms);
+}
 async function doFurnace(x, now) {
   let busy = Boolean(x.furnace);
-  if (x.furnace && now >= x.furnace.readyAt) {
+  const openIn = x.furnace ? x.furnace.readyAt + FURNACE_WAIT_MS - now : Infinity;
+  if (openIn > -5_000 && openIn < 10 * 60_000) scheduleFurnace(Math.max(0, openIn) + 200);
+  if (openIn <= -5_000) { // hẹn giờ không chạy được (bot vừa khởi động lại…) -> mở ngay trong vòng này
     const ok = await act({ type: "xianTake" }, `Mở lò (${name("pills", x.furnace.pill)})`);
     busy = !ok && !settings.dryRun;
     if (ok) ({ x } = await getState());
