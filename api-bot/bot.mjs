@@ -583,7 +583,8 @@ function forgeNext(x, now) {
       forgeNote[id] = `${g.name}: kho ${X().slots[g.slot].name} đã đủ ${X().arms.max} món`;
       continue;
     }
-    const t = settings.forgeTemper !== false ? x.temper?.[id] : null;
+    // vũ khí + pháp bảo (Hồ Lô) KHÔNG dùng phôi để giữ món cũ; giáp, mũ, giày… thì dùng (user 29/12/2026)
+    const t = settings.forgeTemper !== false && !ROLLED_SLOTS.includes(g.slot) ? x.temper?.[id] : null;
     const input = t ? t.input : g.input;
     const lack = Object.entries(input).filter(([m, n]) => (x.bag[m] || 0) < n);
     if (lack.length) {

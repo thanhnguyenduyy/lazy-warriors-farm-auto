@@ -556,7 +556,7 @@
     ].join("");
     once("#forgeSw", JSON.stringify([st.tasks.forge, st.forgeTemper]),
       sw("Tự rèn theo hàng đợi", 'data-xtask="forge"', st.tasks.forge) +
-      sw("Dùng phôi (Tôi luyện) khi có", 'data-ftemper="1"', st.forgeTemper !== false));
+      sw("Dùng phôi (Tôi luyện) cho giáp trụ — vũ khí và Hồ Lô luôn giữ, không dùng", 'data-ftemper="1"', st.forgeTemper !== false));
     const order = [...fq.filter((id) => gl.some((g) => g.id === id)), ...gl.map((g) => g.id).filter((id) => !fq.includes(id))];
     once("#forgeList", JSON.stringify([fq, gl.map((g) => g.id)]), order.map((id) => {
       const g = gl.find((v) => v.id === id), i = fq.indexOf(id);
