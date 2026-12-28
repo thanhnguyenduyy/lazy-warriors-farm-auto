@@ -7,6 +7,7 @@ import { fileURLToPath } from "node:url";
 import { createLower, defaultLowerSettings, LOWER_TASKS } from "./lower.mjs";
 import { createSiege } from "./siege.mjs";
 import { createSectWatch } from "./watch.mjs";
+import { createTower } from "./tower.mjs";
 import { fitModel, keepSamples, planArena, prizeOf, samplesFrom } from "./arena.mjs";
 
 // ---------- Cấu hình ----------
@@ -434,7 +435,7 @@ async function doFurnace(x, now) {
 // KHÔNG tự mua thêm lượt quét bằng linh thạch (user dặn) -> chỉ gọi sweep khi chưa dùng hết lượt miễn phí, không gửi `pay`.
 // Leo tầng: climb = tự đánh liên tục tới khi bại. Bại thì chỉ thử lại khi sức mạnh đổi (stats / sát thương) hoặc sau 6 giờ.
 const TOWER_URL = "/api/farm/xian/tower";
-const towerState = { sweepDay: "", climbSig: "", climbAt: 0 };
+const towerState = { sweepDay: "" }; // leo tầng: api-bot/tower.mjs
 async function doTower(x, now) {
   const T = X().tower;
   if (!x.tower || !T) return;
@@ -456,20 +457,6 @@ async function doTower(x, now) {
       towerState.sweepDay = day;
     }
   }
-  const sig = `${x.tower.top}|${JSON.stringify(x.stats ?? null)}|${armSig(x)}`;
-  if (sig === towerState.climbSig && Date.now() - towerState.climbAt < 6 * 3_600_000) return;
-  if (settings.dryRun) return void log(`[DỰ ĐỊNH] [THÁP] Leo tầng (đang ở ${x.tower.top}, kế tiếp ${x.tower.next}).`);
-  const before = x.tower.top;
-  try {
-    await api("POST", TOWER_URL, { op: "climb" });
-  } catch (error) {
-    if (!/nhanh quá/i.test(error.message)) log(`[LỖI] [THÁP] Leo tầng: ${error.message}`);
-    return;
-  }
-  const after = (await getState()).x?.tower?.top ?? before;
-  if (after > before) log(`[THÁP] Leo từ tầng ${before} lên tầng ${after}.`);
-  towerState.climbSig = `${after}|${JSON.stringify(x.stats ?? null)}|${armSig(x)}`;
-  towerState.climbAt = Date.now();
 }
 
 let zooWarn = "";
@@ -1296,6 +1283,26 @@ async function main() {
   await login();
   await getState();
   createSectWatch({ api, log }).loop(); // canh Huyền Cơ Các 3 giây một lần (chạy nền)
+  createTower({
+    api,
+    log,
+    arms: async () => {
+      await measureArms("[THÁP]");
+      return armStats?.list ?? [];
+    },
+    wield: async (arm) => {
+      const x = lastX || (await getState()).x;
+      if (x.arm === arm.u) return;
+      if (await act({ type: "xianWield", arm: arm.u }, `[THÁP] Cầm ${name("gear", arm.id)} (chí mạng ${Math.round(arm.crit * 1000) / 10}%, dễ thắng tầng này nhất)`)) x.arm = arm.u;
+    },
+    rules: () => ({ hits: X().tower?.hits ?? 10, critMul: critMulOf() }),
+    busy: () => !catalog || settings.dryRun || settings.paused || !settings.xianEnabled || !settings.tasks.tower || fightingBoss,
+    // không đổi vũ khí lúc đang săn (08:00–08:59) hay sát giờ Luận kiếm tối CN: các việc đó tự chọn cây riêng
+    canSwap: () => {
+      const vn = new Date(Date.now() + 7 * 3_600_000);
+      return !(settings.tasks.hunt && vn.getUTCHours() === 8) && !(vn.getUTCDay() === 0 && vn.getUTCHours() === 23);
+    },
+  }).loop(); // leo tháp liên tục (chạy nền)
   siege.loop(); // phá trận + trộm chạy nền (nghe chat ~10 giây, quét mỗi settings.siegeEvery giây)
 
   while (!stopping) {
