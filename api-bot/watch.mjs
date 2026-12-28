@@ -12,18 +12,24 @@ export function createSectWatch({ api, log, sectId = "huyen_co", sectName = "Huy
   async function check() {
     const s = (await api("GET", "/api/farm/xian/sect")).info?.sects?.find((v) => v.id === sectId);
     if (!s) return;
-    // đọc tên lỗi lần trước (names = null) -> đọc lại dù số người không đổi
-    if (last && last.count === s.members && last.lead === s.lead && last.names) return;
+    const changed = last && (last.count !== s.members || last.lead !== s.lead);
+    if (last && !changed && !last.pending) return;
     const now = await names().catch(() => null);
+    // bảng tên của game cập nhật chậm hơn số đệ tử (28/12: 1 → 2 mà bảng vẫn 1 tên) -> đủ tên mới tính, chưa đủ thì đọc lại
+    const full = now?.length === s.members;
+    const before = last?.names;
+    const joined = full && before ? now.filter((n) => !before.includes(n)) : [];
+    const left = full && before ? before.filter((n) => !now.includes(n)) : [];
+    const who = [joined.length ? `VÀO: ${joined.join(", ")}` : "", left.length ? `RỜI: ${left.join(", ")}` : ""].filter(Boolean).join(" · ");
+    const tail = full ? `Hiện có: ${list(now)}` : "Tên chưa cập nhật, đang đọc lại";
     if (!last) {
       log(`[TÔNG] Bắt đầu theo dõi ${sectName}: ${s.members} đệ tử (${list(now)}), chưởng môn ${s.lead}.`);
-    } else if (last.count !== s.members || last.lead !== s.lead) {
-      const joined = now && last.names ? now.filter((n) => !last.names.includes(n)) : [];
-      const left = now && last.names ? last.names.filter((n) => !now.includes(n)) : [];
-      const who = [joined.length ? `VÀO: ${joined.join(", ")}` : "", left.length ? `RỜI: ${left.join(", ")}` : ""].filter(Boolean).join(" · ");
-      log(`[TÔNG] ⚠ ${sectName} thay đổi: ${last.count} → ${s.members} đệ tử${who ? ` — ${who}` : ""}. Hiện có: ${list(now)}; chưởng môn ${s.lead}.`);
+    } else if (changed) {
+      log(`[TÔNG] ⚠ ${sectName} thay đổi: ${last.count} → ${s.members} đệ tử${who ? ` — ${who}` : ""}. ${tail}; chưởng môn ${s.lead}.`);
+    } else if (full) {
+      log(`[TÔNG] ⚠ ${sectName} đã rõ tên${who ? ` — ${who}` : ""}. ${tail}.`);
     }
-    last = { count: s.members, lead: s.lead, names: now };
+    last = { count: s.members, lead: s.lead, names: full ? now : before ?? null, pending: !full };
   }
 
   async function loop() {
