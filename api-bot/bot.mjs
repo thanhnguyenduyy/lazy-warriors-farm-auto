@@ -459,23 +459,21 @@ async function doTower(x, now) {
   const T = X().tower;
   if (!x.tower || !T) return;
   const day = new Date(now).toLocaleDateString("en-CA", { timeZone: TZ });
-  const free = T.sweep?.free ?? 0;
-  if (x.tower.top > 0 && towerState.sweepDay !== day && (x.tower.sweep || 0) < free) {
-    if (settings.dryRun) log(`[DỰ ĐỊNH] [THÁP] Quét nhanh miễn phí (tầng cao nhất ${x.tower.top}).`);
-    else {
-      for (let i = x.tower.sweep || 0; i < free; i += 1) {
-        try {
-          await api("POST", TOWER_URL, { op: "sweep" });
-          log(`[THÁP] Quét nhanh miễn phí (tầng cao nhất ${x.tower.top}).`);
-        } catch (error) {
-          if (!/nhanh quá/i.test(error.message)) log(`[LỖI] [THÁP] Quét nhanh: ${error.message}`);
-          break;
-        }
-        await sleep(1_200);
-      }
-      towerState.sweepDay = day;
+  // x.tower.sweep = số lượt miễn phí CÒN LẠI hôm nay (không phải số đã dùng)
+  const left = x.tower.sweep || 0;
+  if (x.tower.top <= 0 || left <= 0 || towerState.sweepDay === day) return;
+  if (settings.dryRun) return void log(`[DỰ ĐỊNH] [THÁP] Quét nhanh miễn phí ${left} lượt (tầng cao nhất ${x.tower.top}).`);
+  for (let i = 0; i < left; i += 1) {
+    try {
+      await api("POST", TOWER_URL, { op: "sweep" }); // không gửi giá -> không bao giờ tốn linh thạch
+      log(`[THÁP] Quét nhanh miễn phí (tầng cao nhất ${x.tower.top}).`);
+    } catch (error) {
+      if (!/nhanh quá/i.test(error.message)) log(`[LỖI] [THÁP] Quét nhanh: ${error.message}`);
+      return; // lỗi -> vòng sau thử lại theo số lượt còn
     }
+    await sleep(1_200);
   }
+  towerState.sweepDay = day;
 }
 
 let zooWarn = "";
