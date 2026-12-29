@@ -179,7 +179,7 @@ async function api(method, url, body, retried = false) {
 }
 
 /** Gửi thao tác trong game. settings.dryRun chỉ in ra. Trả về true nếu thành công. */
-async function act(action, label, quietError = null) {
+async function act(action, label, quietError = null, onError = null) {
   if (settings.dryRun) {
     log(`[DỰ ĐỊNH] ${label}  ${JSON.stringify(action)}`);
     return false;
@@ -189,6 +189,7 @@ async function act(action, label, quietError = null) {
     log(`[LÀM] ${label}${data.msg ? ` → ${data.msg}` : ""}`);
     return true;
   } catch (error) {
+    onError?.(error.message);
     if (!quietError?.test(error.message)) log(`[LỖI] ${label}: ${error.message}`);
     return false;
   }
@@ -217,7 +218,7 @@ function logHomeEvents(events) {
   }
 }
 const X = () => catalog.XIAN;
-const lower = createLower({ api, act: (a, l) => act(a, l), log, settings });
+const lower = createLower({ api, act: (a, l, onError) => act(a, l, null, onError), log, settings });
 let fightingBoss = false; // sắp / đang đánh boss -> tạm dừng phá trận + đọc chat (dồn hết lượt gọi cho boss)
 const siege = createSiege({
   fighting: () => fightingBoss,

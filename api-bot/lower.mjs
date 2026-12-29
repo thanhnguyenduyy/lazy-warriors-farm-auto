@@ -96,10 +96,22 @@ export function createLower({ api, act, log, settings }) {
     me = data.me;
     now = data.now;
   }
+  // Game báo "Không đủ nước (cần N 💧…)" -> việc đó (theo loại + khay) chờ giếng hồi đủ N mới làm lại.
+  // Thời tiết đổi (mưa) thì thử lại ngay.
+  const waterWait = {};
   /** act + tải lại trạng thái khi làm thật thành công */
   async function doAct(action, label) {
-    const ok = await act(action, `[HẠ GIỚI] ${label}`);
-    if (ok) await refresh();
+    const key = `${action.type}:${action.zone ?? ""}`;
+    const wait = waterWait[key];
+    if (wait && (me.well?.n || 0) < wait.need && me.event?.weather === wait.weather) return false;
+    const ok = await act(action, `[HẠ GIỚI] ${label}`, (message) => {
+      const need = Number(message.match(/Không đủ nước \(cần (\d+)/)?.[1]);
+      if (need) waterWait[key] = { need, weather: me.event?.weather };
+    });
+    if (ok) {
+      delete waterWait[key];
+      await refresh();
+    }
     return ok;
   }
 
