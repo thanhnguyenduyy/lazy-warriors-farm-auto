@@ -398,29 +398,46 @@ function herbPlan(x, slots) {
 const HEAL_PILL = "hoi_xuan";
 const pillCount = (x, id) => [].concat(x.pills?.[id] ?? []).reduce((a, n) => a + (Number(n) || 0), 0);
 
-const FURNACE_WAIT_MS = 9_000; // lò chín 9 giây rồi mới mở (user 28/12/2026)
-let furnaceTimer = null;
-/** Hẹn mở lò đúng lúc (vòng chạy thường cách nhau cả phút); mở xong chạy vòng mới để luyện lò kế */
-function scheduleFurnace(ms) {
-  clearTimeout(furnaceTimer);
-  furnaceTimer = setTimeout(async () => {
-    if (settings.paused || !settings.xianEnabled || !settings.tasks.furnace) return;
+// Lò đan + Khí lô: mở NGAY khi chín (user 30/12/2026, bỏ độ trễ 9 giây cũ).
+// Vòng chạy thường cách nhau cả phút nên hẹn giờ riêng; mở hụt (sớm vài ms) thì thử lại sau 300 ms.
+const openTimers = {};
+const opening = {}; // đang mở -> vòng chạy và hẹn giờ không mở chồng nhau
+const NOT_READY = /chưa|nhanh quá/i;
+function scheduleOpen(key, ms, open, tries = 5) {
+  clearTimeout(openTimers[key]);
+  openTimers[key] = setTimeout(async () => {
+    if (settings.paused || !settings.xianEnabled || !settings.tasks[key]) return;
     try {
-      const { x, now } = await getState();
-      if (!x.furnace || now < x.furnace.readyAt + FURNACE_WAIT_MS) return; // đã mở / đổi lò
-      await act({ type: "xianTake" }, `Mở lò (${name("pills", x.furnace.pill)})`);
-      runNow();
+      const result = await open(tries > 1 ? NOT_READY : null);
+      if (result === false && tries > 1) scheduleOpen(key, 300, open, tries - 1);
+      else if (result) runNow(); // chạy vòng mới để luyện / rèn món kế
     } catch (error) {
-      log(`[LỖI] Mở lò: ${error.message}`);
+      log(`[LỖI] Mở ${key === "forge" ? "Khí lô" : "lò"}: ${error.message}`);
     }
   }, ms);
 }
+/** true = đã mở · false = máy chủ chưa cho mở · null = đang mở ở chỗ khác */
+async function openOnce(key, action, label, quiet, after) {
+  if (opening[key]) return null;
+  opening[key] = true;
+  try {
+    const ok = await act(action, label, quiet);
+    if (ok) await after?.();
+    return ok;
+  } finally {
+    opening[key] = false;
+  }
+}
+const takeFurnace = (pill, quiet = null) => openOnce("furnace", { type: "xianTake" }, `Mở lò (${name("pills", pill)})`, quiet);
 async function doFurnace(x, now) {
   let busy = Boolean(x.furnace);
-  const openIn = x.furnace ? x.furnace.readyAt + FURNACE_WAIT_MS - now : Infinity;
-  if (openIn > -5_000 && openIn < 10 * 60_000) scheduleFurnace(Math.max(0, openIn) + 200);
-  if (openIn <= -5_000) { // hẹn giờ không chạy được (bot vừa khởi động lại…) -> mở ngay trong vòng này
-    const ok = await act({ type: "xianTake" }, `Mở lò (${name("pills", x.furnace.pill)})`);
+  const openIn = x.furnace ? x.furnace.readyAt - now : Infinity;
+  if (openIn > 0 && openIn < 10 * 60_000) {
+    const { pill } = x.furnace;
+    scheduleOpen("furnace", openIn, (quiet) => takeFurnace(pill, quiet));
+  }
+  if (openIn <= 0) { // đã chín sẵn (bot vừa khởi động lại…) -> mở ngay trong vòng này
+    const ok = await takeFurnace(x.furnace.pill);
     busy = !ok && !settings.dryRun;
     if (ok) ({ x } = await getState());
   }
@@ -618,19 +635,31 @@ async function wearIfBetter(x, id, tag) {
   const cur = X().gear[x.equip?.[g.slot]];
   if (x.equip?.[g.slot] !== id && (!cur || g.tier > cur.tier)) await act({ type: "xianWield", gear: id }, `${tag} Mặc ${g.name}`);
 }
-async function doForge(x, now) {
+/** Mở Khí lô, ghi kết quả, mặc / cầm nếu tốt hơn */
+function takeForge(gear, quiet = null) {
   const tag = "[RÈN]";
-  if (x.smith && now >= x.smith.readyAt) {
-    const ok = await act({ type: "xianForgeTake" }, `${tag} Mở Khí lô (${name("gear", x.smith.gear)})`);
-    if (!ok) return;
-    ({ x, now } = await getState());
+  return openOnce("forge", { type: "xianForgeTake" }, `${tag} Mở Khí lô (${name("gear", gear)})`, quiet, async () => {
+    const { x, now } = await getState();
     const f = x.forge;
     if (f?.ok) {
       const a = (x.arms || []).find((arm) => arm.u === f.u);
       log(`${tag} THÀNH ${name("gear", f.gear)}${a ? ` — Công ×${a.dmg}${a.crit ? `, chí mạng ${Math.round(a.crit * 1000) / 10}%` : ""}, phẩm ${X().arms.quality[a.q >= X().arms.roll.masterAt ? 2 : a.q >= X().arms.roll.fineAt ? 1 : 0]}` : ""}.`);
-      await wearIfBetter(x, f.gear, tag);
-      ({ x, now } = await getState());
+      // Đo vũ khí phải cầm thử từng cây -> đang giờ boss thì để lúc chuẩn bị boss đo
+      if (X().gear[f.gear]?.slot === "weapon" && busyWindows(now).some(([from, to]) => now >= from && now < to)) armStats = null;
+      else await wearIfBetter(x, f.gear, tag);
     } else if (f) log(`${tag} BẠI ${name("gear", f.gear)} — mất nguyên liệu${x.temper ? " (và phôi nếu có)" : ""}.`);
+  });
+}
+async function doForge(x, now) {
+  const tag = "[RÈN]";
+  if (x.smith) {
+    const { gear, readyAt } = x.smith;
+    if (now < readyAt) {
+      if (readyAt - now < 10 * 60_000) scheduleOpen("forge", readyAt - now, (quiet) => takeForge(gear, quiet));
+    } else {
+      if (!(await takeForge(gear))) return;
+      ({ x, now } = await getState());
+    }
   }
   const next = forgeNext(x, now);
   status.forge = { next: next ? next.g.name : null, wait: next?.wait ?? null, notes: Object.entries(forgeNote).filter(([k]) => k !== "__wait").map(([, v]) => v) };
