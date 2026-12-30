@@ -76,8 +76,8 @@ const settings = {
   arenaReserve: Number(conf("ARENA_RESERVE", 1)), // để dành N lượt tới 23:55 đánh chốt hạ (bị tụt hạng thì giành lại, không thì leo tiếp)
   arenaSamples: [],
   forgeQueue: ["huyet_con", "huyet_ho_lo", "huyet_giap", "huyet_quan", "phong_ngoa", "huyet_boi", "huyet_kiem", "xich_dao", "huyet_thuong", "huyet_bua"], // thứ tự ưu tiên rèn
-  towerFrom: 0, // khung giờ leo tháp (giờ VN); 0–24 = cả ngày, từ > tới = vắt qua nửa đêm
-  towerTo: 24,
+  towerFrom: 0, // khung giờ leo tháp (giờ VN), mặc định 00–06h; 0–24 = cả ngày, từ > tới = vắt qua nửa đêm
+  towerTo: 6,
   forgeTemper: true, // có phôi thì Tôi luyện (−30% nguyên liệu, mất phôi) // các đòn đã thấy trong trận Luận kiếm (học công thức sát thương)
   xianEnabled: on("XIAN_ENABLED"),
   lower: { ...defaultLowerSettings(), enabled: on("LOWER_ENABLED") },
