@@ -26,12 +26,10 @@ export function createTower({ api, log, arms, wield, rules, busy, canSwap, every
     if (busy()) return everyMs;
     const { hits, critMul } = rules();
     let pick = null;
-    let chance = 1;
     if (mob) {
       const ranked = (await arms()).map((a) => ({ ...a, p: winChance(a, mob.hp, hits, critMul) })).sort((a, b) => b.p - a.p);
       pick = ranked[0] ?? null;
-      chance = pick?.p ?? 1;
-      if (pick && chance > 0 && canSwap()) await wield(pick);
+      if (pick && pick.p > 0 && canSwap()) await wield(pick);
     }
     const b = (await api("POST", "/api/farm/xian/tower", { op: "climb" })).bout;
     if (!b) return everyMs;
@@ -44,15 +42,13 @@ export function createTower({ api, log, arms, wield, rules, busy, canSwap, every
     if (b.won) return 60 * 60_000; // đã lên đỉnh tháp
     const hp = b.fight?.max?.[1];
     const left = b.fight?.hp?.[1];
-    const first = mob?.floor !== b.f;
-    mob = hp ? { floor: b.f, hp } : null;
+    // linh thú cũng đánh (30/12: mỗi trận ~500 sát thương) -> trừ ra khi chọn cây
+    const pet = (b.fight?.pets?.log ?? []).reduce((sum, row) => sum + (row[0] || 0), 0);
+    mob = hp ? { floor: b.f, hp: hp - pet } : null;
     if (Number.isFinite(left)) best = Math.min(best, left);
-    if (!first && (chance < 1e-7)) {
-      return 10 * 60_000; // chưa cây nào đủ sức: 10 phút thử lại (phòng khi vừa nâng đồ)
-    }
     if (Date.now() - lastReport > 30 * 60_000) {
       lastReport = Date.now();
-      log(`[THÁP] Tầng ${b.f}: đã thử ${tries} lượt, lần sát nhất quái còn ${best}/${hp} máu${chance < 1 ? ` · tỉ lệ thắng ~1/${Math.round(1 / Math.max(chance, 1e-9))} mỗi lượt` : ""}.`);
+      log(`[THÁP] Tầng ${b.f}: đã thử ${tries} lượt, lần sát nhất quái còn ${best}/${hp} máu.`);
     }
     return everyMs;
   }
