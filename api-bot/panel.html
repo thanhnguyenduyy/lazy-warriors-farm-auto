@@ -564,7 +564,10 @@
     }).join("") || '<span class="muted">Chưa có danh sách đồ.</span>');
 
     // ---- Tùy chọn Tiên giới ----
-    once("#xTasks", JSON.stringify(st.tasks), Object.entries(XTASKS).map(([k, l]) => sw(l, `data-xtask="${k}"`, st.tasks[k])).join(""));
+    once("#xTasks", JSON.stringify([st.tasks, st.towerFrom, st.towerTo]), Object.entries(XTASKS).map(([k, l]) => sw(l, `data-xtask="${k}"`, st.tasks[k]) + (k === "tower"
+      ? row("⏰ Leo tháp từ", `<select data-tower="towerFrom">${hourOpt(0, 23, st.towerFrom)}</select>`) +
+        row("Tới", `<select data-tower="towerTo">${hourOpt(1, 24, st.towerTo).replace(">24:00<", ">24:00 (nửa đêm)<")}</select>`)
+      : "")).join(""));
     if (ch.herbs) once("#xChoices", JSON.stringify([st.herb, st.pill, st.place, st.beast, st.huntFrom, st.healKeep, st.healDrink]), [
       row("Cây Linh điền", `<select data-x="herb">${opt(ch.herbs, st.herb, [{ id: "auto", name: "Tự động theo nhu cầu" }])}</select>`),
       row("Đan luyện", `<select data-x="pill">${opt(ch.pills, st.pill)}</select>`),
@@ -647,6 +650,7 @@
     if (d.hour) return save({ huntFrom: Number(t.value) });
     if (d.arena) return save({ arenaAt: Number(t.value) });
     if (d.reserve) return save({ arenaReserve: Number(t.value) });
+    if (d.tower) return save({ [d.tower]: Number(t.value) });
     if (d.ftemper) return save({ forgeTemper: t.checked });
     if (d.fq) { const q = (S.settings.forgeQueue || []).filter((id) => id !== d.fq); if (t.checked) q.push(d.fq); return save({ forgeQueue: q }); }
     if (d.heal) return save({ healKeep: Number(t.value) });

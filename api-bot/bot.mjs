@@ -76,6 +76,8 @@ const settings = {
   arenaReserve: Number(conf("ARENA_RESERVE", 1)), // để dành N lượt tới 23:55 đánh chốt hạ (bị tụt hạng thì giành lại, không thì leo tiếp)
   arenaSamples: [],
   forgeQueue: ["huyet_con", "huyet_ho_lo", "huyet_giap", "huyet_quan", "phong_ngoa", "huyet_boi", "huyet_kiem", "xich_dao", "huyet_thuong", "huyet_bua"], // thứ tự ưu tiên rèn
+  towerFrom: 0, // khung giờ leo tháp (giờ VN); 0–24 = cả ngày, từ > tới = vắt qua nửa đêm
+  towerTo: 24,
   forgeTemper: true, // có phôi thì Tôi luyện (−30% nguyên liệu, mất phôi) // các đòn đã thấy trong trận Luận kiếm (học công thức sát thương)
   xianEnabled: on("XIAN_ENABLED"),
   lower: { ...defaultLowerSettings(), enabled: on("LOWER_ENABLED") },
@@ -589,6 +591,12 @@ function busyWindows(start) {
 }
 /** Đang trong khung giờ boss (20:25–21:35)? Leo tháp nghỉ hẳn, không đánh cũng không đổi vũ khí (user 28/12/2026) */
 const inBossHours = (t) => busyWindows(t).some(([from, to, why]) => why === "giờ boss" && t >= from && t < to);
+/** Có đang trong khung giờ leo tháp đã chọn trên trang điều khiển không */
+function inTowerHours(t) {
+  const { towerFrom: from, towerTo: to } = settings;
+  const h = minuteVN(t) / 60;
+  return from < to ? h >= from && h < to : h >= from || h < to;
+}
 // Thời gian rèn: bậc 0 theo ô (vũ khí 3 giờ, giáp 2 giờ…); bậc cao (từ bậc 1) dùng forgeTime.high (4 giờ) — đo thật 13/12/2026
 const forgeDur = (g) => ((g.tier >= 1 && X().forgeTime.high) || X().forgeTime[g.slot] || X().forgeTime.armor) * 1000;
 const forgeOwned = (x, id) => (ROLLED_SLOTS.includes(X().gear[id]?.slot) ? (x.arms || []).some((a) => a.id === id) : (x.gear || []).includes(id));
@@ -1346,7 +1354,7 @@ async function main() {
       if (await act({ type: "xianWield", arm: arm.u }, `[THÁP] Cầm ${name("gear", arm.id)} (chí mạng ${Math.round(arm.crit * 1000) / 10}%, dễ thắng tầng này nhất)`)) x.arm = arm.u;
     },
     rules: () => ({ hits: X().tower?.hits ?? 10, critMul: critMulOf() }),
-    busy: () => !catalog || settings.dryRun || settings.paused || !settings.xianEnabled || !settings.tasks.tower || fightingBoss || inBossHours(Date.now()),
+    busy: () => !catalog || settings.dryRun || settings.paused || !settings.xianEnabled || !settings.tasks.tower || fightingBoss || inBossHours(Date.now()) || !inTowerHours(Date.now()),
     // không đổi vũ khí lúc đang săn (08:00–08:59) hay sát giờ Luận kiếm tối CN: các việc đó tự chọn cây riêng
     canSwap: () => {
       const vn = new Date(Date.now() + 7 * 3_600_000);
@@ -1550,6 +1558,8 @@ async function startPanel() {
             }
           }
           if (Array.isArray(body.forgeQueue) && body.forgeQueue.length <= 30 && catalog && body.forgeQueue.every((id) => X().gear[id])) settings.forgeQueue = [...new Set(body.forgeQueue)];
+          if (Number.isInteger(body.towerFrom) && body.towerFrom >= 0 && body.towerFrom <= 23) settings.towerFrom = body.towerFrom;
+          if (Number.isInteger(body.towerTo) && body.towerTo >= 1 && body.towerTo <= 24) settings.towerTo = body.towerTo;
           if (typeof body.forgeTemper === "boolean") settings.forgeTemper = body.forgeTemper;
           if (body.tasks && typeof body.tasks === "object") {
             for (const [k, v] of Object.entries(body.tasks)) if (k in settings.tasks && typeof v === "boolean") settings.tasks[k] = v;
