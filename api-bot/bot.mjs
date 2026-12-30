@@ -905,7 +905,7 @@ const itemName = (k) => X().mats?.[k]?.name ?? X().cores?.[k]?.name ?? X().herbs
 // Cầm thử từng vũ khí (ngoài trận), đọc Công kích + Chí mạng game tính (đã gồm cường hóa, phẩm, trang bị khác),
 // rồi điểm = công × (1 + chí mạng × (hệ số chí mạng − 1)) × khắc hệ (×1,2) / bị khắc (×0,8). Đo lại khi đổi đồ / lên cấp / sau 3 giờ.
 let armStats = null; // { sig, at, list: [{ u, id, el, atk, crit }] }
-const armSig = (x) => JSON.stringify([(x.arms || []).map((a) => [a.u, a.id]), x.enh, x.realm, x.stage, { ...x.equip, weapon: null }]);
+const armSig = (x) => JSON.stringify([(x.arms || []).map((a) => [a.u, a.id, a.gold]), x.enh, x.realm, x.stage, { ...x.equip, weapon: null }]);
 const weaponsOf = (x) => (x.arms || []).filter((a) => X().gear[a.id]?.slot === "weapon");
 function elemFactor(armEl, foeEl) {
   if (!foeEl || !armEl) return 1;
