@@ -524,10 +524,11 @@ async function doZoo(x, now) {
 // ---------- Bí cảnh ----------
 // Server tính trọn mọi tầng trong 1 lệnh xianSecret (không đổi vũ khí giữa chừng được) -> cầm sẵn vũ khí
 // hợp nhất cho các tầng phải qua (tầng 1 → tầng dừng lượt trước), vào hết lượt trong ngày: miễn phí trước, rồi lượt thêm (mỗi lượt 1 Truyền Tống Phù), rồi cầm lại vũ khí cũ.
+// Cao -> thấp: Truyền Tống Phù có hạn thì dành cho bí cảnh đồ tốt trước (user 01/01/2027)
 const SECRET_SPOTS = [
-  { spot: "thanh_van", cat: "secret", key: "secret" },
-  { spot: "huyet_sat", cat: "secretTc", key: "secretTc" },
   { spot: "van_loi", cat: "secretKd", key: "secretKd" },
+  { spot: "huyet_sat", cat: "secretTc", key: "secretTc" },
+  { spot: "thanh_van", cat: "secret", key: "secret" },
 ];
 const stageIdx = (r, st = 0) => {
   let n = st;
