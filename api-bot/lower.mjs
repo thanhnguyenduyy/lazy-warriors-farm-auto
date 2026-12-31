@@ -21,6 +21,7 @@ export const LOWER_TASKS = {
   diner: "Quán ăn (phục vụ khách đủ món)",
   orders: "Dân làng (giao đơn hàng đủ đồ)",
   quests: "Làm nhiệm vụ ngày (chơi trò, giúp / tặng quà hàng xóm, đào kho báu)",
+  games: "Trò chơi ở Làng (chơi hết lượt mỗi ngày lấy xu; điểm không vượt kỷ lục của mình)",
   claims: "Nhận thưởng (điểm danh, nhiệm vụ ngày + mở hộp, thành tựu, mùa giải)",
   sell: "Bán dư (chỉ thành phẩm xưởng; giữ đủ cho xưởng, chuồng, khay, đơn hàng, khách quán ăn)",
   boss: "Boss Hạ Giới (Thần thú 20:00 — đánh hết trận, tự cầm vũ khí khắc hệ)",
@@ -471,6 +472,28 @@ export function createLower({ api, act, log, settings }) {
     }
   }
 
+  // ---------- Trò chơi ở Làng lấy xu (user 01/01/2027) ----------
+  // Mỗi vòng tối đa 1 ván (ván dài ~1 phút). Điểm nộp không vượt kỷ lục user đã tự đạt; đố vui chọn bừa, server chấm.
+  const PLAY = { memory: { score: 8, sec: 40 }, mole: { score: 35, sec: 32 }, match3: { score: 1520, sec: 62 }, fishing: { score: 4, sec: 30 }, quiz: { sec: 25 } };
+  async function games() {
+    const minute = Math.floor(((Date.now() + 7 * 3_600_000) % 86_400_000) / 60_000);
+    if (minute >= 19 * 60 + 55 && minute < 20 * 60 + 15) return; // giờ boss Hạ Giới
+    for (const [game, P] of Object.entries(PLAY)) {
+      const G = C.GAMES?.[game];
+      if (!G || (me.games?.plays?.[game] || 0) >= G.perDay) continue;
+      let score = 0;
+      if (game !== "quiz") {
+        score = Math.min(P.score, me.games?.best?.[game] || 0);
+        if (!score) continue; // chưa tự chơi lần nào -> không khai điểm
+      }
+      if (!(await doAct({ type: "startGame", game }, `Trò chơi: bắt đầu ${G.name}`))) continue;
+      await sleep(Math.max(P.sec, G.minSec + 2) * 1000);
+      const body = game === "quiz" ? { answers: (me.games?.run?.quiz || []).map((q) => Math.floor(Math.random() * ((q.options || q.answers || q.a)?.length || 3))) } : { score };
+      await doAct({ type: "finishGame", game, ...body }, `Trò chơi: nộp ${G.name}`);
+      return;
+    }
+  }
+
   /** Nhận thưởng: điểm danh, nhiệm vụ ngày (+ mở hộp khu khi xong hết), thành tựu, bậc mùa giải */
   async function claims() {
     if (me.checkin && !me.checkin.claimed) await doAct({ type: "checkin" }, `Điểm danh (+${me.checkin.reward} xu)`);
@@ -602,7 +625,7 @@ export function createLower({ api, act, log, settings }) {
       // Thần thú: luôn cho ăn + thu; chỉ ấp mới khi đã chọn loài
       await tray("legend");
     },
-    explore, diner, orders, quests, claims, sell,
+    explore, diner, orders, quests, games, claims, sell,
     boss: async () => {}, // đánh trong vòng lặp chính (bossTick)
   };
 
