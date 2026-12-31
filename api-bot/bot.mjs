@@ -527,6 +527,7 @@ async function doZoo(x, now) {
 const SECRET_SPOTS = [
   { spot: "thanh_van", cat: "secret", key: "secret" },
   { spot: "huyet_sat", cat: "secretTc", key: "secretTc" },
+  { spot: "van_loi", cat: "secretKd", key: "secretKd" },
 ];
 const stageIdx = (r, st = 0) => {
   let n = st;
