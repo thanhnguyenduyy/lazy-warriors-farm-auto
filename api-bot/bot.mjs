@@ -938,19 +938,24 @@ async function measureArms(tag) {
   if (armStats && armStats.sig === armSig(x) && Date.now() - armStats.at < 3 * 3600_000) return;
   if (settings.dryRun || weaponsOf(x).length < 2) return;
   const list = [];
+  let bad = false; // có cây đo hỏng -> đo lại sớm, không giữ kết quả 3 giờ
   for (const a of weaponsOf(x)) {
     try {
       if (x.arm !== a.u) {
         await api("POST", "/api/farm/act", { type: "xianWield", arm: a.u });
         x = (await getState()).x;
       }
+      // đọc nhầm (chưa đổi được cây / chỉ số chưa cập nhật) -> bỏ, đừng ghi số sai cho cây này
+      if (x.arm !== a.u || (a.crit > 0 && !x.stats?.crit)) throw new Error("chỉ số đọc không khớp cây đang thử");
       list.push({ u: a.u, id: a.id, el: X().gear[a.id]?.el, atk: x.stats?.atk ?? 0, crit: x.stats?.crit ?? 0 });
     } catch (error) {
+      bad = true;
       log(`${tag} Thử ${name("gear", a.id)} lỗi: ${error.message}`);
     }
   }
   if (!list.length) return;
-  armStats = { sig: armSig(x), at: Date.now(), list };
+  // đo thiếu cây: coi như hết hạn sau 1 phút
+  armStats = { sig: armSig(x), at: bad ? Date.now() - 3 * 3600_000 + 60_000 : Date.now(), list };
   log(`${tag} Đo vũ khí (chỉ số thật): ${list.map((m) => `${name("gear", m.id)} công ${m.atk}, chí mạng ${Math.round(m.crit * 1000) / 10}%`).join(" · ")}.`);
   await wieldBest(x, [], tag, "mạnh nhất");
 }
