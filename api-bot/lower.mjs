@@ -20,6 +20,7 @@ export const LOWER_TASKS = {
   explore: "Khám phá (nhận + đi tiếp)",
   diner: "Quán ăn (phục vụ khách đủ món)",
   orders: "Dân làng (giao đơn hàng đủ đồ)",
+  quests: "Làm nhiệm vụ ngày (chơi trò, giúp / tặng quà hàng xóm, đào kho báu)",
   claims: "Nhận thưởng (điểm danh, nhiệm vụ ngày + mở hộp, thành tựu, mùa giải)",
   sell: "Bán dư (chỉ thành phẩm xưởng; giữ đủ cho xưởng, chuồng, khay, đơn hàng, khách quán ăn)",
   boss: "Boss Hạ Giới (Thần thú 20:00 — đánh hết trận, tự cầm vũ khí khắc hệ)",
@@ -389,6 +390,87 @@ export function createLower({ api, act, log, settings }) {
     await doAct({ type: "sellMany", items }, `Bán dư ${Object.keys(items).length} loại (${top}…) → ~+${total.toLocaleString("vi")} xu`);
   }
 
+  // ---------- Làm nhiệm vụ ngày (user 01/01/2027: có nhiệm vụ thì làm luôn, đủ số thì thôi) ----------
+  // Các loại còn lại (thu, gieo, chế biến, giao đơn, bán…) do việc farm thường ngày tự đạt. "Góp xây làng" chưa làm.
+  // Hái trộm: KHÔNG làm (user 01/01/2027) — hàng xóm nuôi hổ gác, bị bắt phạt 350 xu.
+  const QUEST_DO = ["games", "help", "gift", "treasure"];
+  const questPause = {}; // loại -> thử lại sau mốc này (không tìm được chỗ làm / server từ chối)
+  const questOf = (id) =>
+    Object.values(me.quests?.areas || {})
+      .filter((A) => !A.boxed)
+      .flatMap((A) => A.list || [])
+      .find((q) => q.id === id && !q.done && q.have < q.goal);
+
+  async function playGame() {
+    // điểm 0: chỉ tính lượt chơi, không khai khống điểm
+    for (const [game, body] of [["memory", { score: 0 }], ["mole", { score: 0 }], ["match3", { score: 0 }]]) {
+      const G = C.GAMES?.[game];
+      if (!G || (me.games?.plays?.[game] || 0) >= G.perDay) continue;
+      if (!(await act({ type: "startGame", game }, `[HẠ GIỚI] Nhiệm vụ: chơi ${G.name}`))) return false;
+      await sleep((G.minSec + 2) * 1000);
+      return doAct({ type: "finishGame", game, ...body }, `Nhiệm vụ: nộp ván ${G.name}`);
+    }
+    return false;
+  }
+
+  /** Việc làm được ở vườn hàng xóm v cho nhiệm vụ id */
+  function visitMoves(id, v) {
+    const trays = Object.entries(v.trays || {}).flatMap(([zone, list]) => (list || []).map((p, slot) => ({ zone, slot, p })));
+    const plots = (v.plots || []).map((p, plot) => ({ p, plot }));
+    const flowers = (v.flowerbed || []).map((p, plot) => ({ p, plot }));
+    if (id === "help") {
+      const water = (me.well?.n || 0) >= 5 ? plots.filter((o) => o.p?.canWater).map((o) => ({ type: "water", plot: o.plot })) : [];
+      return [
+        ...plots.filter((o) => o.p?.canPest).map((o) => ({ type: "pest", plot: o.plot })),
+        ...flowers.filter((o) => o.p?.canPest).map((o) => ({ type: "pest", plot: o.plot, bed: "flower" })),
+        ...trays.filter((o) => o.p?.canHelp).map((o) => ({ type: "helpTray", zone: o.zone, slot: o.slot })),
+        ...water,
+      ];
+    }
+    if (id === "treasure") return v.treasure ? [{ type: "dig" }] : [];
+    if (id === "gift") {
+      if (v.giftLocked) return [];
+      // món rẻ nhất đang dư
+      const item = Object.keys(me.barn || {})
+        .filter((k) => me.barn[k] > 10 && C.ITEMS?.[k]?.price)
+        .sort((a, b) => C.ITEMS[a].price - C.ITEMS[b].price)[0];
+      return item ? [{ type: "gift", item, qty: 1 }] : [];
+    }
+    return [];
+  }
+
+  async function quests() {
+    for (const id of QUEST_DO) {
+      if (!questOf(id) || Date.now() < (questPause[id] || 0)) continue;
+      const text = (C.QUESTS?.list?.[id]?.text ?? id).replace("{n}", questOf(id).goal);
+      if (id === "games") {
+        while (questOf(id)) {
+          const before = questOf(id).have;
+          if (!(await playGame()) || questOf(id)?.have === before) break;
+        }
+      } else {
+        const friends = [...(me.friends || [])].sort(() => Math.random() - 0.5);
+        let fails = 0;
+        for (const fid of friends) {
+          if (!questOf(id) || fails >= 3) break;
+          const v = (await api("GET", `/api/farm/visit/${fid}`).catch(() => null))?.farm;
+          if (!v) continue;
+          for (const move of visitMoves(id, v)) {
+            if (!questOf(id)) break;
+            const ok = await act(move, `[HẠ GIỚI] Nhiệm vụ "${text}": nhà ${v.name}`, null, `/api/farm/visit/${fid}`);
+            if (!ok) {
+              fails += 1;
+              break;
+            }
+            await refresh();
+          }
+          await sleep(700);
+        }
+      }
+      if (questOf(id)) questPause[id] = Date.now() + 30 * 60_000; // chưa đủ: nửa tiếng sau thử tiếp
+    }
+  }
+
   /** Nhận thưởng: điểm danh, nhiệm vụ ngày (+ mở hộp khu khi xong hết), thành tựu, bậc mùa giải */
   async function claims() {
     if (me.checkin && !me.checkin.claimed) await doAct({ type: "checkin" }, `Điểm danh (+${me.checkin.reward} xu)`);
@@ -520,7 +602,7 @@ export function createLower({ api, act, log, settings }) {
       // Thần thú: luôn cho ăn + thu; chỉ ấp mới khi đã chọn loài
       await tray("legend");
     },
-    explore, diner, orders, claims, sell,
+    explore, diner, orders, quests, claims, sell,
     boss: async () => {}, // đánh trong vòng lặp chính (bossTick)
   };
 

@@ -181,13 +181,13 @@ async function api(method, url, body, retried = false) {
 }
 
 /** Gửi thao tác trong game. settings.dryRun chỉ in ra. Trả về true nếu thành công. */
-async function act(action, label, quietError = null, onError = null) {
+async function act(action, label, quietError = null, onError = null, url = "/api/farm/act") {
   if (settings.dryRun) {
     log(`[DỰ ĐỊNH] ${label}  ${JSON.stringify(action)}`);
     return false;
   }
   try {
-    const data = await api("POST", "/api/farm/act", action);
+    const data = await api("POST", url, action);
     log(`[LÀM] ${label}${data.msg ? ` → ${data.msg}` : ""}`);
     return true;
   } catch (error) {
@@ -220,7 +220,7 @@ function logHomeEvents(events) {
   }
 }
 const X = () => catalog.XIAN;
-const lower = createLower({ api, act: (a, l, onError) => act(a, l, null, onError), log, settings });
+const lower = createLower({ api, act: (a, l, onError, url) => act(a, l, null, onError, url), log, settings });
 let fightingBoss = false; // sắp / đang đánh boss -> tạm dừng phá trận + đọc chat (dồn hết lượt gọi cho boss)
 const siege = createSiege({
   fighting: () => fightingBoss,
